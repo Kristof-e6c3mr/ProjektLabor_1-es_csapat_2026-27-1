@@ -47,7 +47,7 @@ namespace WebApi.Controllers
             var adminId = int.Parse(User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? "1");
             _context.AuditLogok.Add(new AuditLog
             {
-                Muvelet = "Felszereltseg Felvétele",
+                Muvelet = AuditLogMuveletek.FelszereltsegFelvetel,
                 Reszletek = $"Új felszereltség rögzítve: {dto.Nev} nevű eszköz.",
                 UzemeltetesiIgazgatoID = adminId,
                 Idobelyeg = DateTime.UtcNow
@@ -76,7 +76,7 @@ namespace WebApi.Controllers
             var adminId = int.Parse(User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? "1");
             _context.AuditLogok.Add(new AuditLog
             {
-                Muvelet = "Felszereltseg Törlése",
+                Muvelet = AuditLogMuveletek.FelszereltsegTorles,
                 Reszletek = $"Felszereltség törölve: {nev} nevű eszköz.",
                 UzemeltetesiIgazgatoID = adminId,
                 Idobelyeg = DateTime.UtcNow

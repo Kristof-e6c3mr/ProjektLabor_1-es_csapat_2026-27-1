@@ -19,10 +19,50 @@ namespace WebApi.Controllers
         }
 
         [HttpGet]
-        public async Task<IActionResult> GetAuditLogok()
+        public async Task<IActionResult> GetAuditLogok(
+            [FromQuery] DateTime? tol = null,
+            [FromQuery] DateTime? ig = null,
+            [FromQuery] string? muvelet = null,
+            [FromQuery] string? kereses = null)
         {
-            var logok = await _context.AuditLogok
+            var query = _context.AuditLogok
                 .Include(a => a.UzemeltetesiIgazgato)
+                .AsQueryable();
+
+            if (tol.HasValue)
+            {
+                var tolUtc = tol.Value.Kind == DateTimeKind.Unspecified
+                    ? DateTime.SpecifyKind(tol.Value, DateTimeKind.Utc)
+                    : tol.Value.ToUniversalTime();
+                query = query.Where(a => a.Idobelyeg >= tolUtc);
+            }
+
+            if (ig.HasValue)
+            {
+                var igUtc = ig.Value.Kind == DateTimeKind.Unspecified
+                    ? DateTime.SpecifyKind(ig.Value, DateTimeKind.Utc)
+                    : ig.Value.ToUniversalTime();
+
+                var igExclusive = igUtc.TimeOfDay == TimeSpan.Zero ? igUtc.Date.AddDays(1) : igUtc;
+                query = query.Where(a => a.Idobelyeg < igExclusive);
+            }
+
+            if (!string.IsNullOrWhiteSpace(muvelet))
+            {
+                var muveletTrim = muvelet.Trim();
+                query = query.Where(a => a.Muvelet == muveletTrim);
+            }
+
+            if (!string.IsNullOrWhiteSpace(kereses))
+            {
+                var minta = kereses.Trim().ToLower();
+                query = query.Where(a =>
+                    a.Reszletek.ToLower().Contains(minta) ||
+                    a.Muvelet.ToLower().Contains(minta) ||
+                    (a.UzemeltetesiIgazgato != null && a.UzemeltetesiIgazgato.Nev.ToLower().Contains(minta)));
+            }
+
+            var logok = await query
                 .Select(a => new
                 {
                     NaploID = a.NaploID,
@@ -35,6 +75,23 @@ namespace WebApi.Controllers
                 .ToListAsync();
 
             return Ok(logok);
+        }
+
+        [HttpGet("muveletek")]
+        public async Task<IActionResult> GetMuveletOsszesites()
+        {
+            var osszesites = await _context.AuditLogok
+                .GroupBy(a => a.Muvelet)
+                .Select(g => new
+                {
+                    Muvelet = g.Key,
+                    Darab = g.Count()
+                })
+                .OrderByDescending(x => x.Darab)
+                .ThenBy(x => x.Muvelet)
+                .ToListAsync();
+
+            return Ok(osszesites);
         }
     }
 }

@@ -50,10 +50,12 @@ namespace WebApi.Controllers
         [Authorize(Roles = "Portas")]
         public async Task<IActionResult> GetTartozas(int oktatoId)
         {
+            var mostUtc = DateTime.UtcNow;
+
             var aktivMozgasok = await _context.KulcsMozgasok
                 .Include(km => km.Kulcs)
                 .ThenInclude(k => k!.Terem)
-                .Where(km => km.Kulcs != null && km.Kulcs.KiadvaE)
+                .Where(km => km.Kulcs != null && km.Kulcs.KiadvaE && km.VisszavetelIdo == null)
                 .ToListAsync();
 
             var tartozasok = aktivMozgasok
@@ -64,7 +66,9 @@ namespace WebApi.Controllers
                 {
                     KulcsID = km.KulcsID,
                     Megnevezes = km.Kulcs!.MesterkulcsE ? "Mesterkulcs" : $"Terem: {km.Kulcs.Terem?.Teremszam}",
-                    Kiadva = km.Idobelyeg
+                    Kiadva = km.Idobelyeg,
+                    Hatarido = km.Hatarido,
+                    KesikE = km.Hatarido.HasValue && km.Hatarido.Value < mostUtc
                 })
                 .ToList();
 
@@ -142,6 +146,10 @@ namespace WebApi.Controllers
             if (kulcs == null || kulcs.KiadvaE)
                 return BadRequest("A kulcs nem található vagy már ki van adva.");
 
+            var mostUtc = DateTime.UtcNow;
+            var maUtcKezdet = mostUtc.Date;
+            var maUtcVeg = maUtcKezdet.AddDays(1);
+
             var oktato = await _context.Felhasznalok.FindAsync(dto.OktatoID);
             var portas = await _context.Felhasznalok.FindAsync(dto.PortasID);
 
@@ -149,12 +157,53 @@ namespace WebApi.Controllers
             string oktatoNev = oktato?.Nev ?? "Ismeretlen oktató";
             string portasNev = portas?.Nev ?? "Ismeretlen portás";
 
+            int? kapcsolodoFoglalasId = null;
+            DateTime hatarido = mostUtc.AddHours(4);
+
+            if (!kulcs.MesterkulcsE && kulcs.TeremID.HasValue)
+            {
+                var maiFoglalasok = await _context.Foglalasok
+                    .Where(f => f.OktatoID == dto.OktatoID &&
+                                f.TeremID == kulcs.TeremID.Value &&
+                                f.Allapot == "Aktiv" &&
+                                f.KezdoIdo >= maUtcKezdet &&
+                                f.KezdoIdo < maUtcVeg)
+                    .OrderBy(f => f.KezdoIdo)
+                    .ToListAsync();
+
+                var aktivFoglalas = maiFoglalasok.FirstOrDefault(f => f.KezdoIdo <= mostUtc && mostUtc <= f.ZaroIdo)
+                    ?? maiFoglalasok.FirstOrDefault(f => f.KezdoIdo > mostUtc)
+                    ?? maiFoglalasok.LastOrDefault(f => f.ZaroIdo < mostUtc);
+
+                if (aktivFoglalas != null)
+                {
+                    kapcsolodoFoglalasId = aktivFoglalas.FoglalasID;
+                    hatarido = aktivFoglalas.ZaroIdo;
+                }
+            }
+            else if (kulcs.MesterkulcsE)
+            {
+                var aktivJog = await _context.MesterkulcsJogosultsagok
+                    .Where(m => m.FelhasznaloID == dto.OktatoID &&
+                                m.KulcsID == dto.KulcsID &&
+                                m.ErvenyessegKezdete <= mostUtc &&
+                                m.ErvenyessegVege >= mostUtc)
+                    .OrderByDescending(m => m.ErvenyessegVege)
+                    .FirstOrDefaultAsync();
+
+                if (aktivJog != null)
+                {
+                    hatarido = aktivJog.ErvenyessegVege;
+                }
+            }
+
             var ujAuditLog = new AuditLog
             {
-                Muvelet = "Kulcs Kiadása",
+                Muvelet = AuditLogMuveletek.KulcsKiadas,
                 Reszletek = $"{kulcsMegnevezes} kiadva az alábbi oktatónak: {oktatoNev} ({portasNev} portás által).",
-                UzemeltetesiIgazgatoID = 1,
-                Idobelyeg = DateTime.UtcNow
+                UzemeltetesiIgazgatoID = dto.PortasID > 0 ? dto.PortasID : 1,
+                FoglalasID = kapcsolodoFoglalasId,
+                Idobelyeg = mostUtc
             };
 
             var mozgas = new KulcsMozgas
@@ -162,8 +211,11 @@ namespace WebApi.Controllers
                 KulcsID = dto.KulcsID,
                 AtvevoID = dto.OktatoID,
                 PortasID = dto.PortasID,
+                FoglalasID = kapcsolodoFoglalasId,
+                Hatarido = hatarido,
+                VisszavetelIdo = null,
                 AuditLog = ujAuditLog,
-                Idobelyeg = DateTime.UtcNow
+                Idobelyeg = mostUtc
             };
 
             kulcs.KiadvaE = true;
@@ -184,6 +236,7 @@ namespace WebApi.Controllers
             if (kulcs == null || !kulcs.KiadvaE)
                 return BadRequest("A kulcs nem található vagy már a portán van.");
 
+            var mostUtc = DateTime.UtcNow;
             kulcs.KiadvaE = false;
 
             string kulcsMegnevezes = kulcs.MesterkulcsE ? "Mesterkulcs" : $"{kulcs.Terem?.Teremszam} terem kulcsának";
@@ -192,12 +245,35 @@ namespace WebApi.Controllers
             var portas = await _context.Felhasznalok.FindAsync(portasId);
             string portasNev = portas?.Nev ?? "Portás";
 
+            var nyitottMozgas = await _context.KulcsMozgasok
+                .Where(km => km.KulcsID == kulcsId && km.VisszavetelIdo == null)
+                .OrderByDescending(km => km.Idobelyeg)
+                .FirstOrDefaultAsync();
+
+            bool kesett = false;
+            int kesesPercek = 0;
+
+            if (nyitottMozgas != null)
+            {
+                nyitottMozgas.VisszavetelIdo = mostUtc;
+                nyitottMozgas.VisszavevoPortasID = portasId;
+
+                if (nyitottMozgas.Hatarido.HasValue && mostUtc > nyitottMozgas.Hatarido.Value)
+                {
+                    kesett = true;
+                    kesesPercek = (int)Math.Round((mostUtc - nyitottMozgas.Hatarido.Value).TotalMinutes);
+                }
+            }
+
+            string kesesSzoveg = kesett ? $" Határidőn túli leadás ({kesesPercek} perc késés)." : string.Empty;
+
             _context.AuditLogok.Add(new AuditLog
             {
-                Muvelet = "Kulcs Visszavétele",
-                Reszletek = $"{kulcsMegnevezes} visszavétele megtörtént a portára ({portasNev} által).",
-                UzemeltetesiIgazgatoID = 1,
-                Idobelyeg = DateTime.UtcNow
+                Muvelet = kesett ? AuditLogMuveletek.KesedelmesKulcsleadas : AuditLogMuveletek.KulcsVisszavetel,
+                Reszletek = $"{kulcsMegnevezes} visszavétele megtörtént a portára ({portasNev} által).{kesesSzoveg}",
+                UzemeltetesiIgazgatoID = portasId,
+                FoglalasID = nyitottMozgas?.FoglalasID,
+                Idobelyeg = mostUtc
             });
 
             await _context.SaveChangesAsync();
@@ -219,7 +295,7 @@ namespace WebApi.Controllers
 
             var aktivMozgasok = await _context.KulcsMozgasok
                 .Include(km => km.Atvevo)
-                .Where(km => km.Kulcs != null && km.Kulcs.KiadvaE)
+                .Where(km => km.Kulcs != null && km.Kulcs.KiadvaE && km.VisszavetelIdo == null)
                 .ToListAsync();
 
             var maiFoglalasok = await _context.Foglalasok
@@ -252,7 +328,9 @@ namespace WebApi.Controllers
                         ?? aktivFoglalasok.FirstOrDefault(f => f.KezdoIdo > kiadasIdo)
                         ?? aktivFoglalasok.LastOrDefault(f => f.ZaroIdo < kiadasIdo);
 
-                    if ((kapcsolodoFoglalas != null && kapcsolodoFoglalas.ZaroIdo < mostUtc) || kiadasIdo.AddHours(4) < mostUtc)
+                    if ((aktivMozgas.Hatarido.HasValue && aktivMozgas.Hatarido.Value < mostUtc) ||
+                        (kapcsolodoFoglalas != null && kapcsolodoFoglalas.ZaroIdo < mostUtc) ||
+                        kiadasIdo.AddHours(4) < mostUtc)
                     {
                         statusz = "Késik";
                     }
@@ -317,6 +395,8 @@ namespace WebApi.Controllers
         public int KulcsID { get; set; }
         public string Megnevezes { get; set; } = "";
         public DateTime Kiadva { get; set; }
+        public DateTime? Hatarido { get; set; }
+        public bool KesikE { get; set; }
     }
 
     public class VirtualisKulcsDto

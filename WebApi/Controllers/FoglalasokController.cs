@@ -25,6 +25,7 @@ namespace WebApi.Controllers
             var foglalasok = await _context.Foglalasok
                 .Include(f => f.Terem)
                 .Include(f => f.Oktato)
+                .Where(f => f.Allapot != "Torolve")
                 .Select(f => new
                 {
                     f.FoglalasID,
@@ -46,7 +47,7 @@ namespace WebApi.Controllers
             var foglalasok = await _context.Foglalasok
                 .Include(f => f.Terem)
                 .Include(f => f.Oktato)
-                .Where(f => f.OktatoID == oktatoId)
+                .Where(f => f.OktatoID == oktatoId && f.Allapot != "Torolve")
                 .Select(f => new
                 {
                     f.FoglalasID,
@@ -100,13 +101,21 @@ namespace WebApi.Controllers
                 Allapot = "Aktiv"
             };
 
+            if (dto.FelszereltsegIDs != null && dto.FelszereltsegIDs.Any())
+            {
+                foglalas.IgenyeltFelszereltsegek = await _context.Set<Felszereltseg>()
+                    .Where(f => dto.FelszereltsegIDs.Contains(f.FelszereltsegID))
+                    .ToListAsync();
+            }
+
             _context.Foglalasok.Add(foglalas);
 
             _context.AuditLogok.Add(new AuditLog
             {
-                Muvelet = "Terem Foglalás",
+                Muvelet = AuditLogMuveletek.TeremFoglalas,
                 Reszletek = $"Új foglalás rögzítve: {oktatoNev} lefoglalta a(z) {teremszam} termet {utcKezdo:yyyy.MM.dd HH:mm} és {utcZaro:HH:mm} között.",
                 UzemeltetesiIgazgatoID = dto.OktatoID,
+                Foglalas = foglalas,
                 Idobelyeg = DateTime.UtcNow
             });
 
@@ -151,9 +160,10 @@ namespace WebApi.Controllers
 
             _context.AuditLogok.Add(new AuditLog
             {
-                Muvelet = "Foglalás Módosítása",
+                Muvelet = AuditLogMuveletek.FoglalasModositas,
                 Reszletek = $"Foglalás módosítva (ID: {id}): átkerült a(z) {teremszam} teremre ({utcKezdo:yyyy.MM.dd HH:mm} - {utcZaro:HH:mm}).",
                 UzemeltetesiIgazgatoID = dto.OktatoID > 0 ? dto.OktatoID : 1,
+                FoglalasID = foglalas.FoglalasID,
                 Idobelyeg = DateTime.UtcNow
             });
 
@@ -169,20 +179,21 @@ namespace WebApi.Controllers
                 .Include(f => f.Oktato)
                 .FirstOrDefaultAsync(f => f.FoglalasID == id);
 
-            if (foglalas == null) return NotFound();
+            if (foglalas == null || foglalas.Allapot == "Torolve") return NotFound();
 
             string teremszam = foglalas.Terem?.Teremszam ?? "Ismeretlen";
             string oktatoNev = foglalas.Oktato?.Nev ?? "Ismeretlen";
             string idoszak = $"{foglalas.KezdoIdo:yyyy.MM.dd HH:mm}-{foglalas.ZaroIdo:HH:mm}";
 
-            _context.Foglalasok.Remove(foglalas);
+            foglalas.Allapot = "Torolve";
 
             var userId = int.Parse(User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? "1");
             _context.AuditLogok.Add(new AuditLog
             {
-                Muvelet = "Foglalás Törlése",
+                Muvelet = AuditLogMuveletek.FoglalasTorles,
                 Reszletek = $"Foglalás törölve (ID: {id}): {oktatoNev} által a(z) {teremszam} teremre rögzített ({idoszak}) idősávú foglalás.",
                 UzemeltetesiIgazgatoID = userId,
+                FoglalasID = foglalas.FoglalasID,
                 Idobelyeg = DateTime.UtcNow
             });
 
@@ -197,5 +208,6 @@ namespace WebApi.Controllers
         public int OktatoID { get; set; }
         public DateTime KezdoIdo { get; set; }
         public DateTime ZaroIdo { get; set; }
+        public List<int>? FelszereltsegIDs { get; set; }
     }
 }

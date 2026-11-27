@@ -68,7 +68,7 @@ namespace WebApi.Controllers
             var adminId = int.Parse(User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? "1");
             _context.AuditLogok.Add(new AuditLog
             {
-                Muvelet = "Kulcs Felvétele",
+                Muvelet = AuditLogMuveletek.KulcsFelvetel,
                 Reszletek = $"Új kulcs felvétele a rendszerbe: {kulcsMegnevezes}.",
                 UzemeltetesiIgazgatoID = adminId,
                 Idobelyeg = DateTime.UtcNow
@@ -98,7 +98,7 @@ namespace WebApi.Controllers
             var adminId = int.Parse(User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? "1");
             _context.AuditLogok.Add(new AuditLog
             {
-                Muvelet = "Kulcs Törlése",
+                Muvelet = AuditLogMuveletek.KulcsTorles,
                 Reszletek = $"Kulcs törlése a rendszerből: {kulcsMegnevezes}.",
                 UzemeltetesiIgazgatoID = adminId,
                 Idobelyeg = DateTime.UtcNow

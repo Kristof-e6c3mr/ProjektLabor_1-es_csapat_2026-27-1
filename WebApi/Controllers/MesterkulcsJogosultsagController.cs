@@ -101,9 +101,10 @@ namespace WebApi.Controllers
             var adminId = int.Parse(User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? "1");
             _context.AuditLogok.Add(new AuditLog
             {
-                Muvelet = "Mesterkulcs Jogosultság Kiadása",
+                Muvelet = AuditLogMuveletek.MesterkulcsJogosultsagKiadas,
                 Reszletek = $"Mesterkulcs jogosultság kiadva {felhasznaloNev} részére ({utcKezdet:yyyy.MM.dd HH:mm} - {utcVeg:yyyy.MM.dd HH:mm} időtartamra).",
                 UzemeltetesiIgazgatoID = adminId,
+                MesterkulcsJogosultsag = jogosultsag,
                 Idobelyeg = DateTime.UtcNow
             });
 
@@ -149,9 +150,10 @@ namespace WebApi.Controllers
             var adminId = int.Parse(User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? "1");
             _context.AuditLogok.Add(new AuditLog
             {
-                Muvelet = "Mesterkulcs Jogosultság Módosítása",
+                Muvelet = AuditLogMuveletek.MesterkulcsJogosultsagModositas,
                 Reszletek = $"Mesterkulcs jogosultság frissítve {felhasznaloNev} részére.",
                 UzemeltetesiIgazgatoID = adminId,
+                MesterkulcsJogosultsagID = jogosultsag.JogosultsagID,
                 Idobelyeg = DateTime.UtcNow
             });
 
@@ -164,17 +166,22 @@ namespace WebApi.Controllers
         {
             var jogosultsag = await _context.MesterkulcsJogosultsagok
                 .Include(m => m.Felhasznalo)
+                .Include(m => m.AuditLogok)
                 .FirstOrDefaultAsync(m => m.JogosultsagID == id);
 
             if (jogosultsag == null) return NotFound();
 
             string felhasznaloNev = jogosultsag.Felhasznalo?.Nev ?? "Ismeretlen";
+            foreach (var naplo in jogosultsag.AuditLogok)
+            {
+                naplo.MesterkulcsJogosultsagID = null;
+            }
             _context.MesterkulcsJogosultsagok.Remove(jogosultsag);
 
             var adminId = int.Parse(User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? "1");
             _context.AuditLogok.Add(new AuditLog
             {
-                Muvelet = "Mesterkulcs Jogosultság Visszavonása",
+                Muvelet = AuditLogMuveletek.MesterkulcsJogosultsagVisszavonas,
                 Reszletek = $"Mesterkulcs jogosultság visszavonva {felhasznaloNev} részéről.",
                 UzemeltetesiIgazgatoID = adminId,
                 Idobelyeg = DateTime.UtcNow

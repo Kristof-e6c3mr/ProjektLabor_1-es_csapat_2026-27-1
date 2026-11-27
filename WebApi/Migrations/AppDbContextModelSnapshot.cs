@@ -284,6 +284,12 @@ namespace WebApi.Migrations
                     b.Property<int>("AuditLogID")
                         .HasColumnType("integer");
 
+                    b.Property<int?>("FoglalasID")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("Hatarido")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<DateTime>("Idobelyeg")
                         .HasColumnType("timestamp with time zone");
 
@@ -293,6 +299,12 @@ namespace WebApi.Migrations
                     b.Property<int>("PortasID")
                         .HasColumnType("integer");
 
+                    b.Property<DateTime?>("VisszavetelIdo")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("VisszavevoPortasID")
+                        .HasColumnType("integer");
+
                     b.HasKey("MozgasID");
 
                     b.HasIndex("AtvevoID");
@@ -300,9 +312,13 @@ namespace WebApi.Migrations
                     b.HasIndex("AuditLogID")
                         .IsUnique();
 
+                    b.HasIndex("FoglalasID");
+
                     b.HasIndex("KulcsID");
 
                     b.HasIndex("PortasID");
+
+                    b.HasIndex("VisszavevoPortasID");
 
                     b.ToTable("KulcsMozgasok");
                 });
@@ -499,6 +515,11 @@ namespace WebApi.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("WebApi.Models.Foglalas", "Foglalas")
+                        .WithMany("KulcsMozgasok")
+                        .HasForeignKey("FoglalasID")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("WebApi.Models.Kulcs", "Kulcs")
                         .WithMany("KulcsMozgasok")
                         .HasForeignKey("KulcsID")
@@ -511,13 +532,22 @@ namespace WebApi.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("WebApi.Models.Felhasznalo", "VisszavevoPortas")
+                        .WithMany()
+                        .HasForeignKey("VisszavevoPortasID")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.Navigation("Atvevo");
 
                     b.Navigation("AuditLog");
 
+                    b.Navigation("Foglalas");
+
                     b.Navigation("Kulcs");
 
                     b.Navigation("Portas");
+
+                    b.Navigation("VisszavevoPortas");
                 });
 
             modelBuilder.Entity("WebApi.Models.MesterkulcsJogosultsag", b =>
@@ -574,6 +604,8 @@ namespace WebApi.Migrations
             modelBuilder.Entity("WebApi.Models.Foglalas", b =>
                 {
                     b.Navigation("AuditLogok");
+
+                    b.Navigation("KulcsMozgasok");
                 });
 
             modelBuilder.Entity("WebApi.Models.KarbantartasiIdosav", b =>

@@ -39,6 +39,18 @@ namespace WebApi.Data
                 .HasForeignKey(km => km.PortasID)
                 .OnDelete(DeleteBehavior.Restrict);
 
+            modelBuilder.Entity<KulcsMozgas>()
+                .HasOne(km => km.VisszavevoPortas)
+                .WithMany()
+                .HasForeignKey(km => km.VisszavevoPortasID)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            modelBuilder.Entity<KulcsMozgas>()
+                .HasOne(km => km.Foglalas)
+                .WithMany(f => f.KulcsMozgasok)
+                .HasForeignKey(km => km.FoglalasID)
+                .OnDelete(DeleteBehavior.Restrict);
+
             // Biztosítjuk, hogy ne legyen többszörös cascade delete hiba körkörös kapcsolatoknál
             foreach (var relationship in modelBuilder.Model.GetEntityTypes().SelectMany(e => e.GetForeignKeys()))
             {
