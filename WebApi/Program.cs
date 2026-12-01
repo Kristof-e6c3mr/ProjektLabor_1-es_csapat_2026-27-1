@@ -89,7 +89,8 @@ namespace WebApi
             // Autorizáció regisztrálása
             builder.Services.AddAuthorization();
 
-            // Statisztika szolgáltatás és háttérszolgáltatások regisztrálása
+            // Statisztika szolgáltatás, kulcsszekrény kiemelés és háttérszolgáltatások regisztrálása
+            builder.Services.AddSingleton<WebApi.Services.KulcsKiemelesService>();
             builder.Services.AddScoped<WebApi.Services.StatisztikaService>();
             builder.Services.AddHostedService<WebApi.Services.NoShowBackgroundService>();
             builder.Services.AddHostedService<WebApi.Services.OverdueKeyBackgroundService>();

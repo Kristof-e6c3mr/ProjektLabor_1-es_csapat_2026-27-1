@@ -132,6 +132,9 @@ namespace WebApi.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("Email")
+                        .IsUnique();
+
                     b.ToTable("Felhasznalok");
                 });
 
@@ -182,7 +185,10 @@ namespace WebApi.Migrations
 
                     b.HasIndex("TeremID");
 
-                    b.ToTable("Foglalasok");
+                    b.ToTable("Foglalasok", t =>
+                        {
+                            t.HasCheckConstraint("CK_Foglalasok_Idoszak_Ervenyes", "\"ZaroIdo\" > \"KezdoIdo\"");
+                        });
                 });
 
             modelBuilder.Entity("WebApi.Models.Hiba", b =>
@@ -243,7 +249,10 @@ namespace WebApi.Migrations
 
                     b.HasIndex("TeremID");
 
-                    b.ToTable("KarbantartasiIdosavok");
+                    b.ToTable("KarbantartasiIdosavok", t =>
+                        {
+                            t.HasCheckConstraint("CK_KarbantartasiIdosavok_Idoszak_Ervenyes", "\"ZaroIdo\" > \"KezdoIdo\"");
+                        });
                 });
 
             modelBuilder.Entity("WebApi.Models.Kulcs", b =>
@@ -377,7 +386,13 @@ namespace WebApi.Migrations
 
                     b.HasIndex("AdminisztratorID");
 
-                    b.ToTable("Termek");
+                    b.HasIndex("Teremszam")
+                        .IsUnique();
+
+                    b.ToTable("Termek", t =>
+                        {
+                            t.HasCheckConstraint("CK_Termek_Ferohely_Pozitiv", "\"Ferohely\" > 0");
+                        });
                 });
 
             modelBuilder.Entity("FelszereltsegFoglalas", b =>

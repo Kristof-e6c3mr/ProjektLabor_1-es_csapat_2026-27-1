@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 
 using WebApi.Data;
 using WebApi.Models;
+using WebApi.Services;
 
 namespace WebApi.Controllers
 {
@@ -13,10 +14,12 @@ namespace WebApi.Controllers
     public class KulcsMozgasController : ControllerBase
     {
         private readonly AppDbContext _context;
+        private readonly KulcsKiemelesService _kiemelesService;
 
-        public KulcsMozgasController(AppDbContext context)
+        public KulcsMozgasController(AppDbContext context, KulcsKiemelesService kiemelesService)
         {
             _context = context;
+            _kiemelesService = kiemelesService;
         }
 
         [HttpGet("oktatok")]
@@ -222,6 +225,8 @@ namespace WebApi.Controllers
             _context.KulcsMozgasok.Add(mozgas);
             await _context.SaveChangesAsync();
 
+            _kiemelesService.Kiemel(kulcs.KulcsID, TimeSpan.FromMinutes(1));
+
             return Ok();
         }
 
@@ -277,6 +282,8 @@ namespace WebApi.Controllers
             });
 
             await _context.SaveChangesAsync();
+
+            _kiemelesService.Kiemel(kulcs.KulcsID, TimeSpan.FromMinutes(1));
 
             return Ok();
         }
@@ -355,6 +362,7 @@ namespace WebApi.Controllers
                 }
 
                 string teremszam = k.Terem?.Teremszam ?? "";
+                DateTime? kiemelesVege = _kiemelesService.GetLejaratUtc(k.KulcsID);
                 szekrenyLista.Add(new VirtualisKulcsDto
                 {
                     KulcsID = k.KulcsID,
@@ -362,7 +370,9 @@ namespace WebApi.Controllers
                     Statusz = statusz,
                     AtvevoNev = atvevoNev,
                     Teremszam = teremszam,
-                    MesterkulcsE = k.MesterkulcsE
+                    MesterkulcsE = k.MesterkulcsE,
+                    KiemeltE = kiemelesVege.HasValue,
+                    KiemelesVegeUtc = kiemelesVege
                 });
             }
 
@@ -407,5 +417,7 @@ namespace WebApi.Controllers
         public string AtvevoNev { get; set; } = "";
         public string Teremszam { get; set; } = "";
         public bool MesterkulcsE { get; set; }
+        public bool KiemeltE { get; set; }
+        public DateTime? KiemelesVegeUtc { get; set; }
     }
 }

@@ -1,3 +1,5 @@
+using System.Security.Claims;
+
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -22,6 +24,15 @@ namespace WebApi.Controllers
         [Authorize(Roles = "Portas,Oktato,Adminisztrator")]
         public async Task<IActionResult> GetSajatPin(int oktatoId)
         {
+            if (!User.IsInRole("Adminisztrator") && !User.IsInRole("Portas"))
+            {
+                var idErtek = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+                if (!int.TryParse(idErtek, out int bejelentkezettId) || bejelentkezettId != oktatoId)
+                {
+                    return Forbid();
+                }
+            }
+
             var oktato = await _context.Felhasznalok.FindAsync(oktatoId);
             if (oktato == null || string.IsNullOrEmpty(oktato.PinKod))
                 return NotFound("A felhasználó vagy a PIN kód nem található.");

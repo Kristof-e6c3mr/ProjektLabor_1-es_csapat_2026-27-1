@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 using WebApi;
 using WebApi.Data;
+using WebApi.Services;
 
 using Xunit;
 
@@ -105,6 +106,73 @@ namespace WebApi.Tests
             Assert.NotEmpty(szekreny);
         }
 
+        [Fact]
+        public async Task Szekreny_KiadasEsVisszavetelUtan_KiemeliAzErintettKulcsot()
+        {
+            var client = _factory.CreateClient();
+            var token = await BejelentkezesAsync(client, PortasEmail, SeedPassword);
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+            using var scope = _factory.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var oktato = await db.Felhasznalok.FirstAsync(f => f.Email == OktatoEmail);
+            var portas = await db.Felhasznalok.FirstAsync(f => f.Email == PortasEmail);
+            var i2Terem = await db.Termek.FirstAsync(t => t.Teremszam == "I2");
+            var i2Kulcs = await db.Kulcsok.FirstAsync(k => k.TeremID == i2Terem.TeremID);
+
+            var kiadasResponse = await client.PostAsJsonAsync("/api/kulcsmozgas/kiadas", new
+            {
+                KulcsID = i2Kulcs.KulcsID,
+                OktatoID = oktato.Id,
+                PortasID = portas.Id
+            });
+            Assert.True(kiadasResponse.IsSuccessStatusCode);
+
+            var szekrenyKiadasUtan = await client.GetFromJsonAsync<List<VirtualisKulcsDto>>("/api/kulcsmozgas/virtualis-szekreny");
+            var kiadottElem = szekrenyKiadasUtan!.First(k => k.KulcsID == i2Kulcs.KulcsID);
+            Assert.True(kiadottElem.KiemeltE);
+            Assert.NotNull(kiadottElem.KiemelesVegeUtc);
+
+            var visszavetelResponse = await client.PostAsync($"/api/kulcsmozgas/visszavetel/{i2Kulcs.KulcsID}", null);
+            Assert.True(visszavetelResponse.IsSuccessStatusCode);
+
+            var szekrenyVisszaUtan = await client.GetFromJsonAsync<List<VirtualisKulcsDto>>("/api/kulcsmozgas/virtualis-szekreny");
+            var visszavettElem = szekrenyVisszaUtan!.First(k => k.KulcsID == i2Kulcs.KulcsID);
+            Assert.True(visszavettElem.KiemeltE);
+            Assert.NotNull(visszavettElem.KiemelesVegeUtc);
+            Assert.Contains(szekrenyVisszaUtan!, k => k.KulcsID != i2Kulcs.KulcsID && !k.KiemeltE);
+        }
+
+        [Fact]
+        public void KulcsKiemelesService_EgyPercUtanLejar()
+        {
+            var fakeTime = new FakeTimeProvider(new DateTimeOffset(2026, 11, 28, 12, 0, 0, TimeSpan.Zero));
+            var service = new KulcsKiemelesService(fakeTime);
+
+            service.Kiemel(42, TimeSpan.FromMinutes(1));
+            Assert.NotNull(service.GetLejaratUtc(42));
+
+            fakeTime.Advance(TimeSpan.FromSeconds(59));
+            Assert.NotNull(service.GetLejaratUtc(42));
+
+            fakeTime.Advance(TimeSpan.FromSeconds(2));
+            Assert.Null(service.GetLejaratUtc(42));
+        }
+
+        private sealed class FakeTimeProvider : TimeProvider
+        {
+            private DateTimeOffset _utcNow;
+
+            public FakeTimeProvider(DateTimeOffset startUtc)
+            {
+                _utcNow = startUtc;
+            }
+
+            public override DateTimeOffset GetUtcNow() => _utcNow;
+
+            public void Advance(TimeSpan delta) => _utcNow = _utcNow.Add(delta);
+        }
+
         private static async Task<string> BejelentkezesAsync(HttpClient client, string username, string password)
         {
             var loginResponse = await client.PostAsJsonAsync("/api/login", new { Username = username, Password = password });
@@ -127,6 +195,8 @@ namespace WebApi.Tests
             public string AtvevoNev { get; set; } = "";
             public string Teremszam { get; set; } = "";
             public bool MesterkulcsE { get; set; }
+            public bool KiemeltE { get; set; }
+            public DateTime? KiemelesVegeUtc { get; set; }
         }
     }
 }

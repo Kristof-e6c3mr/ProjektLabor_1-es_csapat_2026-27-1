@@ -65,6 +65,22 @@ namespace WebApi.Tests
             Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         }
 
+        [Fact]
+        public async Task Oktato_MasOktatoFoglalasatVagyPinjetKeri_403asValasztAd()
+        {
+            var client = _factory.CreateClient();
+            var token = await BejelentkezesAsync(client, "kiss.o@uni.hu", "Titkos123!");
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+            var sajatPinResponse = await client.GetAsync("/api/pinkerdezes/sajat-pin/4");
+            var masPinResponse = await client.GetAsync("/api/pinkerdezes/sajat-pin/5");
+            var masFoglalasResponse = await client.GetAsync("/api/foglalasok/sajat/5");
+
+            Assert.Equal(HttpStatusCode.OK, sajatPinResponse.StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, masPinResponse.StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, masFoglalasResponse.StatusCode);
+        }
+
         private static async Task<string> BejelentkezesAsync(HttpClient client, string username, string password)
         {
             var loginResponse = await client.PostAsJsonAsync("/api/login", new { Username = username, Password = password });

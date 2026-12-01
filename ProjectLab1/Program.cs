@@ -14,6 +14,7 @@ var apiUrl = builder.Configuration["ApiBaseUrl"] ?? "http://webapi:8080/";
 
 // 1. A session kezelőnek SCOPED-nak kell lennie Blazor Serverben, 
 // különben minden csatlakozó felhasználó megosztaná ugyanazt a bejelentkezést!
+builder.Services.AddSingleton<KulcsszekrenyErtesitoService>();
 builder.Services.AddScoped<UserSessionService>();
 builder.Services.AddDataProtection();
 builder.Services.AddScoped(sp => new ProtectedLocalStorage(

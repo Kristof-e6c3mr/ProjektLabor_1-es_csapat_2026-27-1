@@ -32,5 +32,8 @@ namespace WebApi.Models
 
         public const string FelszereltsegFelvetel = "Felszereltség Felvétele";
         public const string FelszereltsegTorles = "Felszereltség Törlése";
+
+        public const string SikeresBejelentkezes = "Sikeres Bejelentkezés";
+        public const string SikertelenBejelentkezes = "Sikertelen Bejelentkezés";
     }
 }

@@ -1,3 +1,5 @@
+using System.Security.Claims;
+
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -44,6 +46,9 @@ namespace WebApi.Controllers
         [HttpGet("sajat/{oktatoId}")]
         public async Task<IActionResult> GetSajatFoglalasok(int oktatoId)
         {
+            if (NincsHozzafereseOktatonak(oktatoId))
+                return Forbid();
+
             var foglalasok = await _context.Foglalasok
                 .Include(f => f.Terem)
                 .Include(f => f.Oktato)
@@ -66,6 +71,9 @@ namespace WebApi.Controllers
         [HttpPost]
         public async Task<IActionResult> UjFoglalas([FromBody] UjFoglalasDto dto)
         {
+            if (NincsHozzafereseOktatonak(dto.OktatoID))
+                return Forbid();
+
             if (dto.KezdoIdo >= dto.ZaroIdo)
                 return BadRequest("A foglalás vége nem lehet korábban, mint a kezdete!");
 
@@ -133,6 +141,12 @@ namespace WebApi.Controllers
 
             if (foglalas == null) return NotFound();
 
+            if (NincsHozzafereseOktatonak(foglalas.OktatoID))
+                return Forbid();
+
+            if (dto.KezdoIdo >= dto.ZaroIdo)
+                return BadRequest("A foglalás vége nem lehet korábban, mint a kezdete!");
+
             var utcKezdo = dto.KezdoIdo.ToUniversalTime();
             var utcZaro = dto.ZaroIdo.ToUniversalTime();
 
@@ -181,6 +195,9 @@ namespace WebApi.Controllers
 
             if (foglalas == null || foglalas.Allapot == "Torolve") return NotFound();
 
+            if (NincsHozzafereseOktatonak(foglalas.OktatoID))
+                return Forbid();
+
             string teremszam = foglalas.Terem?.Teremszam ?? "Ismeretlen";
             string oktatoNev = foglalas.Oktato?.Nev ?? "Ismeretlen";
             string idoszak = $"{foglalas.KezdoIdo:yyyy.MM.dd HH:mm}-{foglalas.ZaroIdo:HH:mm}";
@@ -199,6 +216,17 @@ namespace WebApi.Controllers
 
             await _context.SaveChangesAsync();
             return NoContent();
+        }
+
+        private bool NincsHozzafereseOktatonak(int erintettOktatoId)
+        {
+            if (User.IsInRole("Adminisztrator"))
+            {
+                return false;
+            }
+
+            var idErtek = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+            return !int.TryParse(idErtek, out int bejelentkezettId) || bejelentkezettId != erintettOktatoId;
         }
     }
 
