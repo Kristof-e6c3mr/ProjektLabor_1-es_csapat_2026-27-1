@@ -22,7 +22,6 @@ namespace ProjectLab1.Services
                     }
                     catch
                     {
-                        // Lezárt Blazor áramkör esetén figyelmen kívül hagyjuk
                     }
                 }
             }

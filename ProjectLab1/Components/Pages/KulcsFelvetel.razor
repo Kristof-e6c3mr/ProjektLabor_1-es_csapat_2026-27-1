@@ -124,10 +124,7 @@
 
     @if (!string.IsNullOrEmpty(rendszerUzenet))
     {
-        <div class="alert alert-success mt-3 fs-5 d-flex justify-content-between align-items-center flex-wrap gap-2">
-            <span>@rendszerUzenet</span>
-            <a href="szekreny" class="btn btn-sm btn-outline-success fw-bold">Kulcsszekrény megnyitása</a>
-        </div>
+        <div class="alert alert-success mt-3 fs-5">@rendszerUzenet</div>
     }
 </div>
 
@@ -204,7 +201,7 @@
         if (response.IsSuccessStatusCode)
         {
             SzekrenyErtesito.Ertesit();
-            rendszerUzenet = "Kulcs sikeresen visszavéve! A tiltás feloldva, a terem 1 percig kiemelve látható a kulcsszekrényen.";
+            rendszerUzenet = "Kulcs sikeresen visszavéve! A tiltás feloldva.";
             // Újratöltjük az adatokat, így eltűnik a piros doboz és megjelenik a kiadható kulcsok listája
             await TartozasokBetoltese();
             await KulcsokBetoltese();
@@ -230,7 +227,7 @@
         if (response.IsSuccessStatusCode)
         {
             SzekrenyErtesito.Ertesit();
-            rendszerUzenet = "Kulcs sikeresen kiadva! A terem 1 percig kiemelve látható a kulcsszekrényen.";
+            rendszerUzenet = "Kulcs sikeresen kiadva!";
             Reset(); // Visszaállítjuk az űrlapot a következő oktatóhoz
         }
         else
