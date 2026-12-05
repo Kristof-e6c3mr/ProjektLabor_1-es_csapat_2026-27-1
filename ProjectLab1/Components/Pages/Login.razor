@@ -11,19 +11,21 @@
         <h3 class="card-title text-center mb-4 fw-bold text-primary">Egyetemi Kulcs- és Teremnyilvántartó</h3>
         <h5 class="text-center text-muted mb-4">Bejelentkezés</h5>
 
-        <div class="mb-3">
-            <label class="form-label fw-bold">Felhasználónév (Email):</label>
-            <input type="text" class="form-control" @bind="username" />
-        </div>
+        <form @onsubmit="HandleLogin">
+            <div class="mb-3">
+                <label class="form-label fw-bold">Felhasználónév (Email):</label>
+                <input type="text" class="form-control" @bind="username" @bind:event="oninput" />
+            </div>
 
-        <div class="mb-3">
-            <label class="form-label fw-bold">Jelszó:</label>
-            <input type="password" class="form-control" @bind="password" />
-        </div>
+            <div class="mb-3">
+                <label class="form-label fw-bold">Jelszó:</label>
+                <input type="password" class="form-control" @bind="password" @bind:event="oninput" />
+            </div>
 
-        <button type="button" class="btn btn-primary w-100 py-2 mt-2 fw-bold" @onclick="HandleLogin" disabled="@isBusy">
-            @(isBusy ? "Belépés..." : "Belépés")
-        </button>
+            <button type="submit" class="btn btn-primary w-100 py-2 mt-2 fw-bold" disabled="@isBusy">
+                @(isBusy ? "Belépés..." : "Belépés")
+            </button>
+        </form>
 
         @if (!string.IsNullOrEmpty(hibaUzenet))
         {
@@ -40,6 +42,11 @@
 
     private async Task HandleLogin()
     {
+        if (isBusy)
+        {
+            return;
+        }
+
         hibaUzenet = "";
         isBusy = true;
 

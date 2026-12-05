@@ -68,7 +68,7 @@ namespace WebApi.Controllers
             var adminId = int.Parse(User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? "0");
             _context.AuditLogok.Add(new AuditLog
             {
-                Muvelet = "Terem Felvétele",
+                Muvelet = AuditLogMuveletek.TeremFelvetel,
                 Reszletek = $"Új terem került rögzítésre: {dto.Teremszam} számú, {dto.Ferohely} férőhelyes terem.",
                 UzemeltetesiIgazgatoID = adminId > 0 ? adminId : 1,
                 Idobelyeg = DateTime.UtcNow
@@ -110,7 +110,7 @@ namespace WebApi.Controllers
             var adminId = int.Parse(User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? "0");
             _context.AuditLogok.Add(new AuditLog
             {
-                Muvelet = "Terem Módosítása",
+                Muvelet = AuditLogMuveletek.TeremModositas,
                 Reszletek = $"A(z) {regiTeremszam} számú terem adatai frissítve lettek (Új teremszám: {dto.Teremszam}, {dto.Ferohely} férőhely).",
                 UzemeltetesiIgazgatoID = adminId > 0 ? adminId : 1,
                 Idobelyeg = DateTime.UtcNow
@@ -147,7 +147,7 @@ namespace WebApi.Controllers
             var adminId = int.Parse(User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? "0");
             _context.AuditLogok.Add(new AuditLog
             {
-                Muvelet = "Terem Törlése",
+                Muvelet = AuditLogMuveletek.TeremTorles,
                 Reszletek = $"Terem törölve: {teremszam} számú ({ferohely} férőhelyes) terem.",
                 UzemeltetesiIgazgatoID = adminId > 0 ? adminId : 1,
                 Idobelyeg = DateTime.UtcNow

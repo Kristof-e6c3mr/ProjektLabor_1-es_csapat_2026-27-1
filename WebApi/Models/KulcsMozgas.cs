@@ -11,6 +11,10 @@ namespace WebApi.Models
 
         public DateTime Idobelyeg { get; set; } = DateTime.UtcNow;
 
+        public DateTime? Hatarido { get; set; }
+
+        public DateTime? VisszavetelIdo { get; set; }
+
         // Idegen kulcsok
         public int KulcsID { get; set; }
 
@@ -29,6 +33,18 @@ namespace WebApi.Models
         [ForeignKey("PortasID")]
         [JsonIgnore]
         public Felhasznalo? Portas { get; set; }
+
+        public int? VisszavevoPortasID { get; set; }
+
+        [ForeignKey("VisszavevoPortasID")]
+        [JsonIgnore]
+        public Felhasznalo? VisszavevoPortas { get; set; }
+
+        public int? FoglalasID { get; set; }
+
+        [ForeignKey("FoglalasID")]
+        [JsonIgnore]
+        public Foglalas? Foglalas { get; set; }
 
         public int AuditLogID { get; set; }
 

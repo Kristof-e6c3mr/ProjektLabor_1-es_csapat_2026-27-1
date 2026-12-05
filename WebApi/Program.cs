@@ -89,8 +89,11 @@ namespace WebApi
             // Autorizáció regisztrálása
             builder.Services.AddAuthorization();
 
-            // No-show háttérszolgáltatás regisztrálása
+            // Statisztika szolgáltatás, kulcsszekrény kiemelés és háttérszolgáltatások regisztrálása
+            builder.Services.AddSingleton<WebApi.Services.KulcsKiemelesService>();
+            builder.Services.AddScoped<WebApi.Services.StatisztikaService>();
             builder.Services.AddHostedService<WebApi.Services.NoShowBackgroundService>();
+            builder.Services.AddHostedService<WebApi.Services.OverdueKeyBackgroundService>();
 
             var app = builder.Build();
 
@@ -130,8 +133,15 @@ namespace WebApi
             using (var scope = app.Services.CreateScope())
             {
                 var context = scope.ServiceProvider.GetRequiredService<WebApi.Data.AppDbContext>();
-                // Ellenőrzi, hogy van-e adatbázis, ha nincs létrehozza a migrációk alapján
-                context.Database.EnsureCreated();
+                // Relációs adatbázisnál migrációkkal frissítjük a sémát, InMemory teszteknél EnsureCreated-del
+                if (context.Database.IsRelational())
+                {
+                    context.Database.Migrate();
+                }
+                else
+                {
+                    context.Database.EnsureCreated();
+                }
                 // Feltölti a tesztadatokkal
                 WebApi.Data.DbInitializer.Initialize(context);
             }

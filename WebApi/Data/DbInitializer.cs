@@ -2,6 +2,8 @@
 using System.Collections.Generic;
 using System.Linq;
 
+using Microsoft.EntityFrameworkCore;
+
 using WebApi.Models;
 
 namespace WebApi.Data
@@ -10,7 +12,10 @@ namespace WebApi.Data
     {
         public static void Initialize(AppDbContext context)
         {
-            context.Database.EnsureCreated();
+            if (!context.Database.IsRelational())
+            {
+                context.Database.EnsureCreated();
+            }
             // --------------------------------
 
             if (context.Felhasznalok.Any()) return;
@@ -89,41 +94,242 @@ namespace WebApi.Data
             context.SaveChanges();
 
             // 5. HIBÁK BEJELENTÉSE ÉS NAPLÓZÁSA
+            var mostUtc = DateTime.UtcNow;
+            var maUtc = mostUtc.Date;
+
             var i1Terem = context.Termek.First(t => t.Teremszam == "I1");
+            var i2Terem = context.Termek.First(t => t.Teremszam == "I2");
+            var i3Terem = context.Termek.First(t => t.Teremszam == "I3");
             var pc0Terem = context.Termek.First(t => t.Teremszam == "PC0");
+            var i101Terem = context.Termek.First(t => t.Teremszam == "I101");
+            var i102Terem = context.Termek.First(t => t.Teremszam == "I102");
 
-            context.Hibak.Add(new Hiba { Terem = i1Terem, Portas = portas, Leiras = "Kiégett a lámpa.", Allapot = false });
-            context.Hibak.Add(new Hiba { Terem = pc0Terem, Portas = portas, Leiras = "Nem működik az egyik gép.", Allapot = false });
+            context.Hibak.AddRange(
+                new Hiba { Terem = i1Terem, Portas = portas, Leiras = "Kiégett a lámpa.", LetrehozasDatuma = mostUtc.AddDays(-2), Allapot = false },
+                new Hiba { Terem = pc0Terem, Portas = portas, Leiras = "Nem működik az egyik gép.", LetrehozasDatuma = mostUtc.AddDays(-1), Allapot = false },
+                new Hiba { Terem = i2Terem, Portas = portas, Leiras = "Projektor kábel kontakthibás volt.", LetrehozasDatuma = mostUtc.AddDays(-4), Allapot = true }
+            );
 
-            context.AuditLogok.Add(new AuditLog { Muvelet = "Hiba", Reszletek = "Hiba bejelentve (I1): Kiégett a lámpa.", UzemeltetesiIgazgato = uzemelteto });
-            context.AuditLogok.Add(new AuditLog { Muvelet = "Hiba", Reszletek = "Hiba bejelentve (PC0): Nem működik az egyik gép.", UzemeltetesiIgazgato = uzemelteto });
+            context.AuditLogok.AddRange(
+                new AuditLog { Muvelet = AuditLogMuveletek.HibajegyBejelentes, Reszletek = "Hiba bejelentve (I1): Kiégett a lámpa.", UzemeltetesiIgazgato = portas, Idobelyeg = mostUtc.AddDays(-2) },
+                new AuditLog { Muvelet = AuditLogMuveletek.HibajegyBejelentes, Reszletek = "Hiba bejelentve (PC0): Nem működik az egyik gép.", UzemeltetesiIgazgato = portas, Idobelyeg = mostUtc.AddDays(-1) },
+                new AuditLog { Muvelet = AuditLogMuveletek.HibajegyBejelentes, Reszletek = "Hiba bejelentve (I2): Projektor kábel kontakthibás volt.", UzemeltetesiIgazgato = portas, Idobelyeg = mostUtc.AddDays(-4) },
+                new AuditLog { Muvelet = AuditLogMuveletek.HibajegyStatuszModositas, Reszletek = "A(z) I2 terembe bejelentett hibajegy állapota megváltozott: Javítva.", UzemeltetesiIgazgato = admin, Idobelyeg = mostUtc.AddDays(-3) }
+            );
 
-            // 6. FOGLALÁS ÉS NAPLÓZÁS
-            var holnapDél = DateTime.UtcNow.Date.AddDays(1).AddHours(12);
-            var foglalas = new Foglalas
+            // 6. KARBANTARTÁSI IDŐSÁV (múltbeli minta a kihasználtsági statisztikához)
+            var multbeliKarbantartas = new KarbantartasiIdosav
+            {
+                Terem = pc0Terem,
+                KezdoIdo = maUtc.AddDays(-2).AddHours(14),
+                ZaroIdo = maUtc.AddDays(-2).AddHours(16),
+                Leiras = "Szoftverfrissítés és hálózati karbantartás"
+            };
+            context.KarbantartasiIdosavok.Add(multbeliKarbantartas);
+            context.AuditLogok.Add(new AuditLog
+            {
+                KarbantartasiIdosav = multbeliKarbantartas,
+                Muvelet = AuditLogMuveletek.KarbantartasRogzites,
+                Reszletek = $"Karbantartás rögzítve a(z) PC0 teremhez ({multbeliKarbantartas.KezdoIdo:yyyy.MM.dd HH:mm} - {multbeliKarbantartas.ZaroIdo:HH:mm}): {multbeliKarbantartas.Leiras}",
+                UzemeltetesiIgazgato = admin,
+                Idobelyeg = maUtc.AddDays(-3).AddHours(9)
+            });
+
+            // 7. FOGLALÁSOK ÉS NAPLÓZÁS (múltbeli, no-show, törölt és holnapi)
+            var holnapDel = maUtc.AddDays(1).AddHours(12);
+            var holnapiFoglalas = new Foglalas
             {
                 Oktato = oktato1,
                 Terem = i1Terem,
-                KezdoIdo = holnapDél,
-                ZaroIdo = holnapDél.AddHours(1.5),
+                KezdoIdo = holnapDel,
+                ZaroIdo = holnapDel.AddHours(1.5),
                 Allapot = "Aktiv",
                 IgenyeltFelszereltsegek = new List<Felszereltseg> { projektor }
             };
-            context.Foglalasok.Add(foglalas);
 
-            context.AuditLogok.Add(new AuditLog { Foglalas = foglalas, Muvelet = "Foglalas", Reszletek = $"Foglalás történt: {oktato1.Nev} lefoglalta az I1 termet holnap 12:00-13:30-ig.", UzemeltetesiIgazgato = uzemelteto });
+            var multFoglalas1 = new Foglalas
+            {
+                Oktato = oktato1,
+                Terem = i1Terem,
+                KezdoIdo = maUtc.AddDays(-1).AddHours(8),
+                ZaroIdo = maUtc.AddDays(-1).AddHours(9.5),
+                Allapot = "Aktiv",
+                IgenyeltFelszereltsegek = new List<Felszereltseg> { projektor }
+            };
 
-            // 7. KULCSMOZGÁSOK 
+            var multFoglalas2 = new Foglalas
+            {
+                Oktato = oktato2,
+                Terem = pc0Terem,
+                KezdoIdo = maUtc.AddDays(-1).AddHours(10),
+                ZaroIdo = maUtc.AddDays(-1).AddHours(11.5),
+                Allapot = "Aktiv",
+                IgenyeltFelszereltsegek = new List<Felszereltseg> { szamitogepek }
+            };
+
+            var multFoglalas3 = new Foglalas
+            {
+                Oktato = oktato2,
+                Terem = i2Terem,
+                KezdoIdo = maUtc.AddDays(-3).AddHours(10),
+                ZaroIdo = maUtc.AddDays(-3).AddHours(11.5),
+                Allapot = "Aktiv",
+                IgenyeltFelszereltsegek = new List<Felszereltseg> { filctabla }
+            };
+
+            var multFoglalas4 = new Foglalas
+            {
+                Oktato = oktato3,
+                Terem = i102Terem,
+                KezdoIdo = maUtc.AddDays(-4).AddHours(13),
+                ZaroIdo = maUtc.AddDays(-4).AddHours(15.25),
+                Allapot = "Aktiv",
+                IgenyeltFelszereltsegek = new List<Felszereltseg> { filctabla }
+            };
+
+            var noShowFoglalas1 = new Foglalas
+            {
+                Oktato = oktato2,
+                Terem = i3Terem,
+                KezdoIdo = maUtc.AddDays(-2).AddHours(8),
+                ZaroIdo = maUtc.AddDays(-2).AddHours(9.5),
+                Allapot = "MegNemJelent"
+            };
+
+            var noShowFoglalas2 = new Foglalas
+            {
+                Oktato = oktato3,
+                Terem = i1Terem,
+                KezdoIdo = maUtc.AddDays(-5).AddHours(14),
+                ZaroIdo = maUtc.AddDays(-5).AddHours(15.5),
+                Allapot = "MegNemJelent"
+            };
+
+            var toroltFoglalas = new Foglalas
+            {
+                Oktato = oktato2,
+                Terem = i102Terem,
+                KezdoIdo = maUtc.AddDays(-2).AddHours(10),
+                ZaroIdo = maUtc.AddDays(-2).AddHours(11.5),
+                Allapot = "Torolve"
+            };
+
+            var maiKesoFoglalas = new Foglalas
+            {
+                Oktato = oktato3,
+                Terem = i101Terem,
+                KezdoIdo = mostUtc.AddHours(-3),
+                ZaroIdo = mostUtc.AddHours(-1),
+                Allapot = "Aktiv"
+            };
+
+            context.Foglalasok.AddRange(
+                holnapiFoglalas,
+                multFoglalas1,
+                multFoglalas2,
+                multFoglalas3,
+                multFoglalas4,
+                noShowFoglalas1,
+                noShowFoglalas2,
+                toroltFoglalas,
+                maiKesoFoglalas
+            );
+
+            context.AuditLogok.AddRange(
+                new AuditLog { Foglalas = holnapiFoglalas, Muvelet = AuditLogMuveletek.TeremFoglalas, Reszletek = $"Új foglalás rögzítve: {oktato1.Nev} lefoglalta a(z) I1 termet holnap 12:00-13:30-ig.", UzemeltetesiIgazgato = oktato1, Idobelyeg = mostUtc.AddHours(-4) },
+                new AuditLog { Foglalas = multFoglalas1, Muvelet = AuditLogMuveletek.TeremFoglalas, Reszletek = $"Új foglalás rögzítve: {oktato1.Nev} lefoglalta a(z) I1 termet.", UzemeltetesiIgazgato = oktato1, Idobelyeg = maUtc.AddDays(-2).AddHours(10) },
+                new AuditLog { Foglalas = multFoglalas2, Muvelet = AuditLogMuveletek.TeremFoglalas, Reszletek = $"Új foglalás rögzítve: {oktato2.Nev} lefoglalta a(z) PC0 termet.", UzemeltetesiIgazgato = oktato2, Idobelyeg = maUtc.AddDays(-2).AddHours(11) },
+                new AuditLog { Foglalas = noShowFoglalas1, Muvelet = AuditLogMuveletek.NoShowFoglalas, Reszletek = $"No-show: {oktato2.Nev} nem vette fel a kulcsot a(z) I3 teremre. A foglalás 'MegNemJelent' státuszba került.", UzemeltetesiIgazgato = uzemelteto, Idobelyeg = noShowFoglalas1.KezdoIdo.AddMinutes(12) },
+                new AuditLog { Foglalas = noShowFoglalas2, Muvelet = AuditLogMuveletek.NoShowFoglalas, Reszletek = $"No-show: {oktato3.Nev} nem vette fel a kulcsot a(z) I1 teremre. A foglalás 'MegNemJelent' státuszba került.", UzemeltetesiIgazgato = uzemelteto, Idobelyeg = noShowFoglalas2.KezdoIdo.AddMinutes(12) },
+                new AuditLog { Foglalas = toroltFoglalas, Muvelet = AuditLogMuveletek.FoglalasTorles, Reszletek = $"Foglalás törölve: {oktato2.Nev} lemondta a(z) I102 terem foglalását.", UzemeltetesiIgazgato = oktato2, Idobelyeg = maUtc.AddDays(-3).AddHours(15) }
+            );
+
+            // 8. KULCSMOZGÁSOK (lezárt pontos, lezárt késedelmes, valamint 1 aktívan késő kulcs)
             var i1Kulcs = context.Kulcsok.First(k => k.TeremID == i1Terem.TeremID);
-            var elvitelIdo = DateTime.UtcNow.AddHours(-2);
-            var visszahozasIdo = DateTime.UtcNow.AddMinutes(-30);
+            var pc0Kulcs = context.Kulcsok.First(k => k.TeremID == pc0Terem.TeremID);
+            var i2Kulcs = context.Kulcsok.First(k => k.TeremID == i2Terem.TeremID);
+            var i101Kulcs = context.Kulcsok.First(k => k.TeremID == i101Terem.TeremID);
+            var i102Kulcs = context.Kulcsok.First(k => k.TeremID == i102Terem.TeremID);
 
-            var mozgasKi = new KulcsMozgas { Kulcs = i1Kulcs, Atvevo = oktato1, Portas = portas, Idobelyeg = elvitelIdo };
-            var mozgasBe = new KulcsMozgas { Kulcs = i1Kulcs, Atvevo = oktato1, Portas = portas, Idobelyeg = visszahozasIdo };
-            context.KulcsMozgasok.AddRange(mozgasKi, mozgasBe);
+            var kiadasLog1 = new AuditLog { Foglalas = multFoglalas1, Muvelet = AuditLogMuveletek.KulcsKiadas, Reszletek = $"I1 terem kulcsa kiadva az alábbi oktatónak: {oktato1.Nev} ({portas.Nev} portás által).", UzemeltetesiIgazgato = portas, Idobelyeg = multFoglalas1.KezdoIdo.AddMinutes(-5) };
+            var mozgas1 = new KulcsMozgas
+            {
+                Kulcs = i1Kulcs,
+                Atvevo = oktato1,
+                Portas = portas,
+                VisszavevoPortas = portas,
+                Foglalas = multFoglalas1,
+                Idobelyeg = multFoglalas1.KezdoIdo.AddMinutes(-5),
+                Hatarido = multFoglalas1.ZaroIdo,
+                VisszavetelIdo = multFoglalas1.ZaroIdo.AddMinutes(-2),
+                AuditLog = kiadasLog1
+            };
 
-            context.AuditLogok.Add(new AuditLog { KulcsMozgas = mozgasKi, Muvelet = "KulcsMozgas", Reszletek = $"{oktato1.Nev} elvitte az I1 terem kulcsát.", UzemeltetesiIgazgato = uzemelteto });
-            context.AuditLogok.Add(new AuditLog { KulcsMozgas = mozgasBe, Muvelet = "KulcsMozgas", Reszletek = $"{oktato1.Nev} visszahozta az I1 terem kulcsát másfél órával később.", UzemeltetesiIgazgato = uzemelteto });
+            var kiadasLog2 = new AuditLog { Foglalas = multFoglalas2, Muvelet = AuditLogMuveletek.KulcsKiadas, Reszletek = $"PC0 terem kulcsa kiadva az alábbi oktatónak: {oktato2.Nev} ({portas.Nev} portás által).", UzemeltetesiIgazgato = portas, Idobelyeg = multFoglalas2.KezdoIdo.AddMinutes(-3) };
+            var mozgas2 = new KulcsMozgas
+            {
+                Kulcs = pc0Kulcs,
+                Atvevo = oktato2,
+                Portas = portas,
+                VisszavevoPortas = portas,
+                Foglalas = multFoglalas2,
+                Idobelyeg = multFoglalas2.KezdoIdo.AddMinutes(-3),
+                Hatarido = multFoglalas2.ZaroIdo,
+                VisszavetelIdo = multFoglalas2.ZaroIdo.AddMinutes(25), // Historikus késedelmes leadás
+                AuditLog = kiadasLog2
+            };
+
+            var kiadasLog3 = new AuditLog { Foglalas = multFoglalas3, Muvelet = AuditLogMuveletek.KulcsKiadas, Reszletek = $"I2 terem kulcsa kiadva az alábbi oktatónak: {oktato2.Nev} ({portas.Nev} portás által).", UzemeltetesiIgazgato = portas, Idobelyeg = multFoglalas3.KezdoIdo.AddMinutes(-5) };
+            var mozgas3 = new KulcsMozgas
+            {
+                Kulcs = i2Kulcs,
+                Atvevo = oktato2,
+                Portas = portas,
+                VisszavevoPortas = portas,
+                Foglalas = multFoglalas3,
+                Idobelyeg = multFoglalas3.KezdoIdo.AddMinutes(-5),
+                Hatarido = multFoglalas3.ZaroIdo,
+                VisszavetelIdo = multFoglalas3.ZaroIdo,
+                AuditLog = kiadasLog3
+            };
+
+            var kiadasLog4 = new AuditLog { Foglalas = multFoglalas4, Muvelet = AuditLogMuveletek.KulcsKiadas, Reszletek = $"I102 terem kulcsa kiadva az alábbi oktatónak: {oktato3.Nev} ({portas.Nev} portás által).", UzemeltetesiIgazgato = portas, Idobelyeg = multFoglalas4.KezdoIdo.AddMinutes(-4) };
+            var mozgas4 = new KulcsMozgas
+            {
+                Kulcs = i102Kulcs,
+                Atvevo = oktato3,
+                Portas = portas,
+                VisszavevoPortas = portas,
+                Foglalas = multFoglalas4,
+                Idobelyeg = multFoglalas4.KezdoIdo.AddMinutes(-4),
+                Hatarido = multFoglalas4.ZaroIdo,
+                VisszavetelIdo = multFoglalas4.ZaroIdo.AddMinutes(-3),
+                AuditLog = kiadasLog4
+            };
+
+            // Aktívan kint lévő, határidőn túli kulcs (I101 - Dr. Tóth Oktató)
+            i101Kulcs.KiadvaE = true;
+            var kiadasLogKeso = new AuditLog { Foglalas = maiKesoFoglalas, Muvelet = AuditLogMuveletek.KulcsKiadas, Reszletek = $"I101 terem kulcsa kiadva az alábbi oktatónak: {oktato3.Nev} ({portas.Nev} portás által).", UzemeltetesiIgazgato = portas, Idobelyeg = maiKesoFoglalas.KezdoIdo };
+            var mozgasKeso = new KulcsMozgas
+            {
+                Kulcs = i101Kulcs,
+                Atvevo = oktato3,
+                Portas = portas,
+                Foglalas = maiKesoFoglalas,
+                Idobelyeg = maiKesoFoglalas.KezdoIdo,
+                Hatarido = maiKesoFoglalas.ZaroIdo,
+                VisszavetelIdo = null,
+                AuditLog = kiadasLogKeso
+            };
+
+            context.KulcsMozgasok.AddRange(mozgas1, mozgas2, mozgas3, mozgas4, mozgasKeso);
+
+            context.AuditLogok.AddRange(
+                new AuditLog { Foglalas = multFoglalas1, Muvelet = AuditLogMuveletek.KulcsVisszavetel, Reszletek = $"I1 terem kulcsának visszavétele megtörtént a portára ({portas.Nev} által).", UzemeltetesiIgazgato = portas, Idobelyeg = mozgas1.VisszavetelIdo!.Value },
+                new AuditLog { Foglalas = multFoglalas2, Muvelet = AuditLogMuveletek.KesedelmesKulcsleadas, Reszletek = $"PC0 terem kulcsának visszavétele megtörtént a portára ({portas.Nev} által). Határidőn túli leadás (25 perc késés).", UzemeltetesiIgazgato = portas, Idobelyeg = mozgas2.VisszavetelIdo!.Value },
+                new AuditLog { Foglalas = multFoglalas3, Muvelet = AuditLogMuveletek.KulcsVisszavetel, Reszletek = $"I2 terem kulcsának visszavétele megtörtént a portára ({portas.Nev} által).", UzemeltetesiIgazgato = portas, Idobelyeg = mozgas3.VisszavetelIdo!.Value },
+                new AuditLog { Foglalas = multFoglalas4, Muvelet = AuditLogMuveletek.KulcsVisszavetel, Reszletek = $"I102 terem kulcsának visszavétele megtörtént a portára ({portas.Nev} által).", UzemeltetesiIgazgato = portas, Idobelyeg = mozgas4.VisszavetelIdo!.Value }
+            );
 
             context.SaveChanges();
         }

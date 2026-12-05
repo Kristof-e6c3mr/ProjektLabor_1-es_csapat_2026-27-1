@@ -1,0 +1,798 @@
+@page "/statisztikak"
+@implements IDisposable
+@using System.Globalization
+@inject HttpClient Http
+@inject IJSRuntime JS
+@inject NavigationManager Navigation
+@inject ProjectLab1.Services.UserSessionService UserSession
+
+<PageTitle>Statisztikák & Riportok</PageTitle>
+
+<div class="container-fluid mt-3 mb-5">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <div>
+            <h3 class="mb-0">Statisztikák & Forgalmi Riportok</h3>
+            <small class="text-muted">Teremkihasználtság, napi és heti forgalmi kimutatások, valamint határidőn túli kulcsleadások</small>
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+            <button class="btn btn-outline-success btn-sm" @onclick='() => CsvExport("teremkihasznaltsag")' disabled="@exportFolyamatban">
+                <span class="bi bi-download"></span> Kihasználtság CSV
+            </button>
+            <button class="btn btn-outline-success btn-sm" @onclick='() => CsvExport(forgalomTipus == "napi" ? "forgalom-napi" : "forgalom-heti")' disabled="@exportFolyamatban">
+                <span class="bi bi-download"></span> Forgalom CSV
+            </button>
+            <button class="btn btn-outline-success btn-sm" @onclick='() => CsvExport("keso-kulcsok")' disabled="@exportFolyamatban">
+                <span class="bi bi-download"></span> Késések CSV
+            </button>
+            <button class="btn btn-outline-secondary btn-sm" @onclick="MindenAdatBetoltese" disabled="@betoltesFolyamatban">
+                <span class="bi bi-arrow-clockwise"></span> Frissítés
+            </button>
+        </div>
+    </div>
+
+    @if (!string.IsNullOrEmpty(hibaUzenet))
+    {
+        <div class="alert alert-danger">@hibaUzenet</div>
+    }
+
+    <!-- 1. AUTOMATIKUS RIASZTÁS: HATÁRIDŐN TÚLI KULCSLEADÁSOK -->
+    @if (kesoKulcsok != null)
+    {
+        @if (kesoKulcsok.AktivKesoKulcsok.Any())
+        {
+            <div class="card border-danger shadow-sm mb-4">
+                <div class="card-header bg-danger text-white d-flex justify-content-between align-items-center">
+                    <span class="fw-bold">
+                        <span class="bi bi-exclamation-triangle-fill me-1"></span>
+                        Figyelmeztetés: @kesoKulcsok.AktivKesoKulcsok.Count db határidőn túli, még le nem adott kulcs!
+                    </span>
+                    <small>Utolsó ellenőrzés: @kesoKulcsok.LekerdezesIdeje.ToLocalTime().ToString("HH:mm:ss")</small>
+                </div>
+                <div class="card-body p-0">
+                    <div class="table-responsive">
+                        <table class="table table-sm table-hover align-middle mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>Kulcs / Terem</th>
+                                    <th>Átvevő</th>
+                                    <th>Kiadó portás</th>
+                                    <th>Kiadás ideje</th>
+                                    <th>Leadási határidő</th>
+                                    <th>Késés</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var k in kesoKulcsok.AktivKesoKulcsok)
+                                {
+                                    <tr>
+                                        <td class="fw-bold">@k.Megnevezes</td>
+                                        <td>
+                                            @k.AtvevoNev
+                                            <small class="text-muted d-block">@k.AtvevoEmail</small>
+                                        </td>
+                                        <td>@k.PortasNev</td>
+                                        <td>@k.KiadasIdo.ToLocalTime().ToString("yyyy.MM.dd. HH:mm")</td>
+                                        <td>@k.Hatarido.ToLocalTime().ToString("yyyy.MM.dd. HH:mm")</td>
+                                        <td><span class="badge bg-danger">@FormazKeses(k.KesesPercek)</span></td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        }
+        else
+        {
+            <div class="alert alert-success d-flex justify-content-between align-items-center mb-4 py-2">
+                <span><span class="bi bi-check-circle-fill me-1"></span> Jelenleg nincs határidőn túli, le nem adott kulcs a rendszerben.</span>
+                <small class="text-muted">Ellenőrizve: @kesoKulcsok.LekerdezesIdeje.ToLocalTime().ToString("HH:mm:ss")</small>
+            </div>
+        }
+    }
+
+    <!-- 2. IDŐSZAK ÉS SZŰRŐ PANEL -->
+    <div class="card shadow-sm mb-4">
+        <div class="card-body">
+            <div class="row g-3 align-items-end">
+                <div class="col-md-3">
+                    <label class="form-label fw-semibold small mb-1">Gyors időszak</label>
+                    <div class="btn-group w-100" role="group">
+                        <button type="button" class="btn btn-outline-primary btn-sm" @onclick="() => GyorsIdoszak(0)">Ma</button>
+                        <button type="button" class="btn btn-outline-primary btn-sm" @onclick="() => GyorsIdoszak(6)">7 nap</button>
+                        <button type="button" class="btn btn-outline-primary btn-sm" @onclick="() => GyorsIdoszak(29)">30 nap</button>
+                    </div>
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label fw-semibold small mb-1">Kezdő dátum</label>
+                    <input type="date" class="form-control form-control-sm" @bind="szuroTol" />
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label fw-semibold small mb-1">Záró dátum</label>
+                    <input type="date" class="form-control form-control-sm" @bind="szuroIg" />
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label fw-semibold small mb-1">Terem (kihasználtság szűrő)</label>
+                    <select class="form-select form-select-sm" @bind="kivalasztottTeremId">
+                        <option value="0">-- Összes terem --</option>
+                        @if (termek != null)
+                        {
+                            @foreach (var t in termek)
+                            {
+                                <option value="@t.TeremID">@t.Teremszam (@t.Ferohely fő)</option>
+                            }
+                        }
+                    </select>
+                </div>
+                <div class="col-md-2">
+                    <button class="btn btn-primary btn-sm w-100" @onclick="MindenAdatBetoltese" disabled="@betoltesFolyamatban">
+                        <span class="bi bi-funnel"></span> Riport generálása
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    @if (betoltesFolyamatban && osszesito == null)
+    {
+        <div class="text-center py-5">
+            <div class="spinner-border text-primary" role="status"></div>
+            <p class="mt-2 text-muted">Statisztikák számítása...</p>
+        </div>
+    }
+    else if (osszesito != null)
+    {
+        <!-- 3. KPI KÁRTYÁK -->
+        <div class="row g-3 mb-4">
+            <div class="col-sm-6 col-lg-4 col-xl-2">
+                <div class="card h-100 border-primary shadow-sm">
+                    <div class="card-body">
+                        <div class="text-muted small text-uppercase fw-semibold">Foglalások</div>
+                        <div class="fs-2 fw-bold text-primary">@osszesito.OsszesFoglalas</div>
+                        <div class="small text-muted">
+                            Aktív: <strong>@osszesito.AktivFoglalasok</strong> · Törölt: @osszesito.ToroltFoglalasok
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-sm-6 col-lg-4 col-xl-2">
+                <div class="card h-100 border-success shadow-sm">
+                    <div class="card-body">
+                        <div class="text-muted small text-uppercase fw-semibold">Átl. kihasználtság</div>
+                        <div class="fs-2 fw-bold text-success">@osszesito.AtlagosKihasznaltsagSzazalek.ToString("0.0")%</div>
+                        <div class="small text-muted">
+                            Lefoglalt idő: <strong>@osszesito.LefoglaltOrak.ToString("0.##") óra</strong>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-sm-6 col-lg-4 col-xl-2">
+                <div class="card h-100 border-danger shadow-sm">
+                    <div class="card-body">
+                        <div class="text-muted small text-uppercase fw-semibold">No-show arány</div>
+                        <div class="fs-2 fw-bold text-danger">@osszesito.NoShowAranySzazalek.ToString("0.0")%</div>
+                        <div class="small text-muted">
+                            Meg nem jelent: <strong>@osszesito.NoShowFoglalasok db</strong>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-sm-6 col-lg-4 col-xl-2">
+                <div class="card h-100 border-info shadow-sm">
+                    <div class="card-body">
+                        <div class="text-muted small text-uppercase fw-semibold">Kulcsmozgások</div>
+                        <div class="fs-2 fw-bold text-info">@osszesito.KulcsKiadasokSzama</div>
+                        <div class="small text-muted">
+                            Kiadás / Vissza: <strong>@osszesito.KulcsKiadasokSzama / @osszesito.KulcsVisszavetelekSzama</strong>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-sm-6 col-lg-4 col-xl-2">
+                <div class="card h-100 border-warning shadow-sm">
+                    <div class="card-body">
+                        <div class="text-muted small text-uppercase fw-semibold">Késő leadások</div>
+                        <div class="fs-2 fw-bold text-warning">@(osszesito.AktivKesoKulcsokSzama + osszesito.HistorikusKesoLeadasokSzama)</div>
+                        <div class="small text-muted">
+                            Aktív: <strong>@osszesito.AktivKesoKulcsokSzama</strong> · Időszaki: @osszesito.HistorikusKesoLeadasokSzama
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-sm-6 col-lg-4 col-xl-2">
+                <div class="card h-100 border-secondary shadow-sm">
+                    <div class="card-body">
+                        <div class="text-muted small text-uppercase fw-semibold">Hibajegyek</div>
+                        <div class="fs-2 fw-bold text-secondary">@osszesito.NyitottHibajegyekSzama</div>
+                        <div class="small text-muted">
+                            Nyitott · Karbantartás: <strong>@osszesito.KarbantartasiOrak.ToString("0.#") óra</strong>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 4. NAPI / HETI FORGALMI KIMUTATÁS (100% OFFLINE SVG DIAGRAM) -->
+        <div class="card shadow-sm mb-4">
+            <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <div>
+                    <h5 class="mb-0">Napi és heti forgalmi kimutatás</h5>
+                    @if (forgalom != null)
+                    {
+                        <small class="text-muted">
+                            Időszak: @forgalom.Tol.ToLocalTime().ToString("yyyy.MM.dd.") – @forgalom.Ig.ToLocalTime().ToString("yyyy.MM.dd.")
+                        </small>
+                    }
+                </div>
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    <div class="btn-group btn-group-sm" role="group">
+                        <button type="button" class="btn @(forgalomTipus == "heti" ? "btn-primary" : "btn-outline-primary")" @onclick='() => ForgalomTipusValtas("heti")'>
+                            Heti (7 nap)
+                        </button>
+                        <button type="button" class="btn @(forgalomTipus == "napi" ? "btn-primary" : "btn-outline-primary")" @onclick='() => ForgalomTipusValtas("napi")'>
+                            Napi (24 óra)
+                        </button>
+                    </div>
+                    <input type="date" class="form-control form-control-sm" style="width: 150px;"
+                           @bind="forgalomDatum" @bind:after="ForgalomBetoltese" />
+                </div>
+            </div>
+            <div class="card-body">
+                @if (forgalom != null && forgalom.Pontok.Any())
+                {
+                    <div class="d-flex flex-wrap gap-3 mb-3 small">
+                        <span><span class="d-inline-block rounded-1 me-1" style="width:12px;height:12px;background:#0d6efd;"></span> Foglalások (@forgalom.OsszesFoglalas)</span>
+                        <span><span class="d-inline-block rounded-1 me-1" style="width:12px;height:12px;background:#198754;"></span> Kulcskiadások (@forgalom.OsszesKulcsKiadas)</span>
+                        <span><span class="d-inline-block rounded-1 me-1" style="width:12px;height:12px;background:#dc3545;"></span> No-show (@forgalom.OsszesNoShow)</span>
+                        <span><span class="d-inline-block rounded-1 me-1" style="width:12px;height:12px;background:#ffc107;"></span> Hibajegyek (@forgalom.OsszesHibajegy)</span>
+                    </div>
+
+                    var maxErtek = Math.Max(1, forgalom.Pontok.Max(p => Math.Max(Math.Max(p.FoglalasokSzama, p.KulcsKiadasokSzama), Math.Max(p.NoShowSzama, p.HibajegyekSzama))));
+                    const double svgW = 860;
+                    const double svgH = 260;
+                    const double padLeft = 42;
+                    const double padRight = 16;
+                    const double padTop = 18;
+                    const double padBottom = 46;
+                    double plotW = svgW - padLeft - padRight;
+                    double plotH = svgH - padTop - padBottom;
+                    int pontDb = forgalom.Pontok.Count;
+                    double slotW = plotW / pontDb;
+                    double barW = Math.Max(3, Math.Min(16, (slotW * 0.78) / 4.0));
+                    double groupW = barW * 4.0;
+
+                    <div class="w-100 overflow-auto">
+                        <svg viewBox="0 0 @Inv(svgW) @Inv(svgH)" class="w-100" style="min-width: 620px; max-height: 290px;" role="img" aria-label="Forgalmi kimutatás grafikon">
+                            @for (int i = 0; i <= 4; i++)
+                            {
+                                double yVal = maxErtek * i / 4.0;
+                                double y = padTop + plotH - (plotH * i / 4.0);
+                                <line x1="@Inv(padLeft)" y1="@Inv(y)" x2="@Inv(svgW - padRight)" y2="@Inv(y)" stroke="#e9ecef" stroke-width="1" />
+                                @((MarkupString)$"<text x=\"{Inv(padLeft - 6)}\" y=\"{Inv(y + 4)}\" text-anchor=\"end\" font-size=\"11\" fill=\"#6c757d\">{Math.Round(yVal, 1).ToString("0.#", CultureInfo.InvariantCulture)}</text>")
+                            }
+
+                            <line x1="@Inv(padLeft)" y1="@Inv(padTop + plotH)" x2="@Inv(svgW - padRight)" y2="@Inv(padTop + plotH)" stroke="#adb5bd" stroke-width="1.2" />
+
+                            @for (int i = 0; i < pontDb; i++)
+                            {
+                                var p = forgalom.Pontok[i];
+                                double slotX = padLeft + i * slotW;
+                                double startX = slotX + (slotW - groupW) / 2.0;
+
+                                double hFogl = plotH * p.FoglalasokSzama / maxErtek;
+                                double hKulcs = plotH * p.KulcsKiadasokSzama / maxErtek;
+                                double hNoShow = plotH * p.NoShowSzama / maxErtek;
+                                double hHiba = plotH * p.HibajegyekSzama / maxErtek;
+
+                                <g>
+                                    @if (p.FoglalasokSzama > 0)
+                                    {
+                                        <rect x="@Inv(startX)" y="@Inv(padTop + plotH - hFogl)" width="@Inv(barW - 1)" height="@Inv(hFogl)" fill="#0d6efd" rx="2">
+                                            <title>@p.Cimke — Foglalások: @p.FoglalasokSzama</title>
+                                        </rect>
+                                    }
+                                    @if (p.KulcsKiadasokSzama > 0)
+                                    {
+                                        <rect x="@Inv(startX + barW)" y="@Inv(padTop + plotH - hKulcs)" width="@Inv(barW - 1)" height="@Inv(hKulcs)" fill="#198754" rx="2">
+                                            <title>@p.Cimke — Kulcskiadások: @p.KulcsKiadasokSzama</title>
+                                        </rect>
+                                    }
+                                    @if (p.NoShowSzama > 0)
+                                    {
+                                        <rect x="@Inv(startX + barW * 2)" y="@Inv(padTop + plotH - hNoShow)" width="@Inv(barW - 1)" height="@Inv(hNoShow)" fill="#dc3545" rx="2">
+                                            <title>@p.Cimke — No-show: @p.NoShowSzama</title>
+                                        </rect>
+                                    }
+                                    @if (p.HibajegyekSzama > 0)
+                                    {
+                                        <rect x="@Inv(startX + barW * 3)" y="@Inv(padTop + plotH - hHiba)" width="@Inv(barW - 1)" height="@Inv(hHiba)" fill="#ffc107" rx="2">
+                                            <title>@p.Cimke — Hibajegyek: @p.HibajegyekSzama</title>
+                                        </rect>
+                                    }
+
+                                    @if (forgalomTipus == "heti" || i % 2 == 0)
+                                    {
+                                        double labelX = slotX + slotW / 2.0;
+                                        double labelY = padTop + plotH + 18;
+                                        @((MarkupString)$"<text x=\"{Inv(labelX)}\" y=\"{Inv(labelY)}\" text-anchor=\"middle\" font-size=\"11\" fill=\"#495057\">{System.Net.WebUtility.HtmlEncode(p.Cimke)}</text>")
+                                    }
+                                </g>
+                            }
+                        </svg>
+                    </div>
+                }
+            </div>
+        </div>
+
+        <!-- 5. TEREMKIHASZNÁLTSÁGI STATISZTIKA (OFFLINE SVG TOP 10 + TÁBLÁZAT) -->
+        <div class="row g-4 mb-4">
+            <div class="col-lg-5">
+                <div class="card shadow-sm h-100">
+                    <div class="card-header bg-white">
+                        <h5 class="mb-0">Top kihasznált termek</h5>
+                        <small class="text-muted">Kihasználtság (%) és lefoglalt órák alapján</small>
+                    </div>
+                    <div class="card-body">
+                        @{
+                            var topTermek = (teremKihasznaltsag ?? new())
+                                .Where(t => t.LefoglaltOrak > 0 || t.NoShowSzama > 0 || t.KarbantartasiOrak > 0)
+                                .Take(10)
+                                .ToList();
+                        }
+                        @if (!topTermek.Any())
+                        {
+                            <p class="text-muted mb-0">A kiválasztott időszakban nincs rögzített teremhasználat.</p>
+                        }
+                        else
+                        {
+                            double maxKihasznaltsag = Math.Max(10.0, topTermek.Max(t => t.KihasznaltsagSzazalek));
+                            double rowH = 32;
+                            double hSvgH = topTermek.Count * rowH + 12;
+                            const double hSvgW = 460;
+                            const double hLabelW = 60;
+                            const double hBarMaxW = 280;
+
+                            <svg viewBox="0 0 @Inv(hSvgW) @Inv(hSvgH)" class="w-100" role="img" aria-label="Top kihasznált termek">
+                                @for (int i = 0; i < topTermek.Count; i++)
+                                {
+                                    var t = topTermek[i];
+                                    double y = 8 + i * rowH;
+                                    double barLen = Math.Max(4, hBarMaxW * (t.KihasznaltsagSzazalek / maxKihasznaltsag));
+                                    string barColor = t.KihasznaltsagSzazalek >= 50 ? "#198754" : (t.KihasznaltsagSzazalek >= 15 ? "#0d6efd" : "#0dcaf0");
+
+                                    <g>
+                                        @((MarkupString)$"<text x=\"{Inv(hLabelW - 8)}\" y=\"{Inv(y + 16)}\" text-anchor=\"end\" font-size=\"12\" font-weight=\"bold\" fill=\"#212529\">{System.Net.WebUtility.HtmlEncode(t.Teremszam)}</text>")
+                                        <rect x="@Inv(hLabelW)" y="@Inv(y + 3)" width="@Inv(hBarMaxW)" height="18" fill="#f1f3f5" rx="4" />
+                                        <rect x="@Inv(hLabelW)" y="@Inv(y + 3)" width="@Inv(barLen)" height="18" fill="@barColor" rx="4">
+                                            <title>@t.Teremszam: @t.KihasznaltsagSzazalek.ToString("0.0")% (@t.LefoglaltOrak.ToString("0.##") óra)</title>
+                                        </rect>
+                                        @((MarkupString)$"<text x=\"{Inv(hLabelW + hBarMaxW + 8)}\" y=\"{Inv(y + 16)}\" font-size=\"11\" fill=\"#495057\">{t.KihasznaltsagSzazalek.ToString("0.0", CultureInfo.InvariantCulture)}% ({t.LefoglaltOrak.ToString("0.#", CultureInfo.InvariantCulture)} ó)</text>")
+                                    </g>
+                                }
+                            </svg>
+                        }
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-lg-7">
+                <div class="card shadow-sm h-100">
+                    <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2">
+                        <h5 class="mb-0">Teremkihasználtsági bontás</h5>
+                        <div class="form-check form-switch mb-0">
+                            <input class="form-check-input" type="checkbox" id="csakAktivTermek" @bind="csakAktivTermek" />
+                            <label class="form-check-label small" for="csakAktivTermek">Csak aktivitással rendelkező termek</label>
+                        </div>
+                    </div>
+                    <div class="card-body p-0">
+                        <div class="table-responsive" style="max-height: 400px;">
+                            <table class="table table-sm table-striped table-hover align-middle mb-0">
+                                <thead class="table-dark sticky-top">
+                                    <tr>
+                                        <th>Terem</th>
+                                        <th>Férőhely</th>
+                                        <th>Foglalás</th>
+                                        <th>No-show</th>
+                                        <th>Lefoglalt (óra)</th>
+                                        <th>Karb. (óra)</th>
+                                        <th style="min-width: 140px;">Kihasználtság</th>
+                                        <th>Hibák</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var t in MegjelenitettTermek)
+                                    {
+                                        <tr>
+                                            <td class="fw-bold">@t.Teremszam</td>
+                                            <td>@t.Ferohely</td>
+                                            <td>@t.FoglalasokSzama</td>
+                                            <td>
+                                                @if (t.NoShowSzama > 0)
+                                                {
+                                                    <span class="badge bg-danger">@t.NoShowSzama (@t.NoShowAranySzazalek.ToString("0.#")%)</span>
+                                                }
+                                                else
+                                                {
+                                                    <span class="text-muted">0</span>
+                                                }
+                                            </td>
+                                            <td>@t.LefoglaltOrak.ToString("0.##")</td>
+                                            <td>@t.KarbantartasiOrak.ToString("0.##")</td>
+                                            <td>
+                                                <div class="d-flex align-items-center gap-2">
+                                                    <div class="progress flex-grow-1" style="height: 8px;">
+                                                        <div class="progress-bar @(t.KihasznaltsagSzazalek >= 50 ? "bg-success" : "bg-primary")"
+                                                             style="width: @Inv(Math.Min(100, t.KihasznaltsagSzazalek))%"></div>
+                                                    </div>
+                                                    <small class="fw-semibold" style="width: 44px;">@t.KihasznaltsagSzazalek.ToString("0.0")%</small>
+                                                </div>
+                                            </td>
+                                            <td>
+                                                @if (t.NyitottHibajegyekSzama > 0)
+                                                {
+                                                    <span class="badge bg-warning text-dark">@t.NyitottHibajegyekSzama nyitott</span>
+                                                }
+                                                else
+                                                {
+                                                    <span class="text-muted">@t.HibajegyekSzama</span>
+                                                }
+                                            </td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 6. HISTORIKUS KÉSEDELMES KULCSLEADÁSOK -->
+        <div class="card shadow-sm">
+            <div class="card-header bg-white d-flex justify-content-between align-items-center">
+                <h5 class="mb-0">Időszakban késve leadott kulcsok</h5>
+                <span class="badge bg-secondary">@(kesoKulcsok?.HistorikusKesoLeadasok.Count ?? 0) db</span>
+            </div>
+            <div class="card-body p-0">
+                @if (kesoKulcsok == null || !kesoKulcsok.HistorikusKesoLeadasok.Any())
+                {
+                    <div class="p-3 text-muted">A kiválasztott időszakban nem volt késedelmesen visszahozott kulcs.</div>
+                }
+                else
+                {
+                    <div class="table-responsive">
+                        <table class="table table-sm table-striped align-middle mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>Kulcs / Terem</th>
+                                    <th>Átvevő</th>
+                                    <th>Kiadás</th>
+                                    <th>Határidő</th>
+                                    <th>Visszavétel</th>
+                                    <th>Késés mértéke</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var h in kesoKulcsok.HistorikusKesoLeadasok)
+                                {
+                                    <tr>
+                                        <td class="fw-bold">@h.Megnevezes</td>
+                                        <td>@h.AtvevoNev</td>
+                                        <td>@h.KiadasIdo.ToLocalTime().ToString("yyyy.MM.dd. HH:mm")</td>
+                                        <td>@h.Hatarido.ToLocalTime().ToString("yyyy.MM.dd. HH:mm")</td>
+                                        <td>@h.VisszavetelIdo.ToLocalTime().ToString("yyyy.MM.dd. HH:mm")</td>
+                                        <td><span class="badge bg-warning text-dark">@FormazKeses(h.KesesPercek)</span></td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    private DateTime szuroTol = DateTime.Today.AddDays(-6);
+    private DateTime szuroIg = DateTime.Today;
+    private int kivalasztottTeremId = 0;
+
+    private string forgalomTipus = "heti";
+    private DateTime forgalomDatum = DateTime.Today;
+    private bool csakAktivTermek = true;
+
+    private bool betoltesFolyamatban;
+    private bool exportFolyamatban;
+    private string hibaUzenet = string.Empty;
+
+    private List<TeremOpcioDto>? termek;
+    private StatisztikaOsszesitoDto? osszesito;
+    private ForgalmiKimutatasDto? forgalom;
+    private List<TeremKihasznaltsagDto>? teremKihasznaltsag;
+    private KesoKulcsokRiportDto? kesoKulcsok;
+
+    private System.Threading.Timer? kesesFrissitesTimer;
+
+    private IEnumerable<TeremKihasznaltsagDto> MegjelenitettTermek =>
+        (teremKihasznaltsag ?? new List<TeremKihasznaltsagDto>())
+            .Where(t => !csakAktivTermek ||
+                        kivalasztottTeremId > 0 ||
+                        t.FoglalasokSzama > 0 ||
+                        t.NoShowSzama > 0 ||
+                        t.ToroltFoglalasokSzama > 0 ||
+                        t.KarbantartasiOrak > 0 ||
+                        t.HibajegyekSzama > 0 ||
+                        t.NyitottHibajegyekSzama > 0);
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (AccessGuard.DenyIfMissingRole(UserSession, Navigation, "UzemeltetesiIgazgato"))
+        {
+            return;
+        }
+
+        await TermekBetoltese();
+        await MindenAdatBetoltese();
+
+        kesesFrissitesTimer = new System.Threading.Timer(async _ =>
+        {
+            try
+            {
+                await InvokeAsync(async () =>
+                {
+                    await KesoKulcsokBetoltese();
+                    StateHasChanged();
+                });
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+        }, null, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30));
+    }
+
+    public void Dispose()
+    {
+        kesesFrissitesTimer?.Dispose();
+    }
+
+    private async Task TermekBetoltese()
+    {
+        try
+        {
+            termek = await HttpAccess.GetJsonAsync<List<TeremOpcioDto>>(Http, Navigation, "api/termek");
+        }
+        catch (Exception)
+        {
+            termek = new List<TeremOpcioDto>();
+        }
+    }
+
+    private async Task GyorsIdoszak(int napVissza)
+    {
+        szuroIg = DateTime.Today;
+        szuroTol = DateTime.Today.AddDays(-napVissza);
+        await MindenAdatBetoltese();
+    }
+
+    private async Task MindenAdatBetoltese()
+    {
+        hibaUzenet = string.Empty;
+        if (szuroIg < szuroTol)
+        {
+            hibaUzenet = "A záró dátum nem lehet korábbi a kezdő dátumnál.";
+            return;
+        }
+
+        betoltesFolyamatban = true;
+        try
+        {
+            string tolParam = szuroTol.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            string igParam = szuroIg.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            string teremQuery = kivalasztottTeremId > 0 ? $"&teremId={kivalasztottTeremId}" : string.Empty;
+
+            osszesito = await HttpAccess.GetJsonAsync<StatisztikaOsszesitoDto>(
+                Http, Navigation, $"api/statisztikak/osszesito?tol={tolParam}&ig={igParam}");
+
+            teremKihasznaltsag = await HttpAccess.GetJsonAsync<List<TeremKihasznaltsagDto>>(
+                Http, Navigation, $"api/statisztikak/teremkihasznaltsag?tol={tolParam}&ig={igParam}{teremQuery}");
+
+            await KesoKulcsokBetoltese();
+            await ForgalomBetoltese();
+        }
+        catch (Exception)
+        {
+            hibaUzenet = "Nem sikerült betölteni a statisztikai adatokat a szerverről.";
+        }
+        finally
+        {
+            betoltesFolyamatban = false;
+        }
+    }
+
+    private async Task KesoKulcsokBetoltese()
+    {
+        try
+        {
+            string tolParam = szuroTol.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            string igParam = szuroIg.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            kesoKulcsok = await HttpAccess.GetJsonAsync<KesoKulcsokRiportDto>(
+                Http, Navigation, $"api/statisztikak/keso-kulcsok?tol={tolParam}&ig={igParam}");
+        }
+        catch (Exception)
+        {
+            // Háttérfrissítésnél ne írja felül a nézetet
+        }
+    }
+
+    private async Task ForgalomTipusValtas(string ujTipus)
+    {
+        forgalomTipus = ujTipus;
+        await ForgalomBetoltese();
+    }
+
+    private async Task ForgalomBetoltese()
+    {
+        try
+        {
+            string datumParam = forgalomDatum.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            forgalom = await HttpAccess.GetJsonAsync<ForgalmiKimutatasDto>(
+                Http, Navigation, $"api/statisztikak/forgalom?tipus={forgalomTipus}&datum={datumParam}");
+        }
+        catch (Exception)
+        {
+            hibaUzenet = "Nem sikerült betölteni a forgalmi kimutatást.";
+        }
+    }
+
+    private async Task CsvExport(string exportTipus)
+    {
+        hibaUzenet = string.Empty;
+        exportFolyamatban = true;
+        try
+        {
+            string tolParam = szuroTol.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            string igParam = szuroIg.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            string datumParam = forgalomDatum.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+            var response = await Http.GetAsync($"api/statisztikak/export?tipus={exportTipus}&tol={tolParam}&ig={igParam}&datum={datumParam}");
+            if (HttpAccess.RedirectIfDenied(response, Navigation)) return;
+
+            response.EnsureSuccessStatusCode();
+            var bytes = await response.Content.ReadAsByteArrayAsync();
+            var fajlNev = response.Content.Headers.ContentDisposition?.FileNameStar
+                ?? response.Content.Headers.ContentDisposition?.FileName?.Trim('"')
+                ?? $"{exportTipus}_{DateTime.Now:yyyyMMdd_HHmm}.csv";
+
+            await JS.InvokeVoidAsync("riportExport.letoltes", fajlNev, Convert.ToBase64String(bytes));
+        }
+        catch (Exception)
+        {
+            hibaUzenet = "Nem sikerült a CSV riport letöltése.";
+        }
+        finally
+        {
+            exportFolyamatban = false;
+        }
+    }
+
+    private static string Inv(double value) => value.ToString("0.##", CultureInfo.InvariantCulture);
+
+    private static string FormazKeses(int percek)
+    {
+        if (percek < 60)
+        {
+            return $"{percek} perc";
+        }
+
+        int orak = percek / 60;
+        int maradekPerc = percek % 60;
+        return maradekPerc > 0 ? $"{orak} óra {maradekPerc} perc" : $"{orak} óra";
+    }
+
+    public class TeremOpcioDto
+    {
+        public int TeremID { get; set; }
+        public string Teremszam { get; set; } = string.Empty;
+        public int Ferohely { get; set; }
+    }
+
+    public class StatisztikaOsszesitoDto
+    {
+        public DateTime Tol { get; set; }
+        public DateTime Ig { get; set; }
+        public int OsszesFoglalas { get; set; }
+        public int AktivFoglalasok { get; set; }
+        public int NoShowFoglalasok { get; set; }
+        public int ToroltFoglalasok { get; set; }
+        public double NoShowAranySzazalek { get; set; }
+        public double LefoglaltOrak { get; set; }
+        public double AtlagosKihasznaltsagSzazalek { get; set; }
+        public int KulcsKiadasokSzama { get; set; }
+        public int KulcsVisszavetelekSzama { get; set; }
+        public int AktivKesoKulcsokSzama { get; set; }
+        public int HistorikusKesoLeadasokSzama { get; set; }
+        public int NyitottHibajegyekSzama { get; set; }
+        public int IdoszakHibajegyekSzama { get; set; }
+        public int LezartHibajegyekSzama { get; set; }
+        public double KarbantartasiOrak { get; set; }
+    }
+
+    public class ForgalmiKimutatasDto
+    {
+        public string Tipus { get; set; } = string.Empty;
+        public DateTime Tol { get; set; }
+        public DateTime Ig { get; set; }
+        public int OsszesFoglalas { get; set; }
+        public int OsszesNoShow { get; set; }
+        public int OsszesToroltFoglalas { get; set; }
+        public int OsszesKulcsKiadas { get; set; }
+        public int OsszesKulcsVisszavetel { get; set; }
+        public int OsszesHibajegy { get; set; }
+        public List<ForgalmiIdoszakPontDto> Pontok { get; set; } = new();
+    }
+
+    public class ForgalmiIdoszakPontDto
+    {
+        public string Cimke { get; set; } = string.Empty;
+        public DateTime Idopont { get; set; }
+        public int FoglalasokSzama { get; set; }
+        public int NoShowSzama { get; set; }
+        public int ToroltFoglalasokSzama { get; set; }
+        public int KulcsKiadasokSzama { get; set; }
+        public int KulcsVisszavetelekSzama { get; set; }
+        public int HibajegyekSzama { get; set; }
+    }
+
+    public class TeremKihasznaltsagDto
+    {
+        public int TeremID { get; set; }
+        public string Teremszam { get; set; } = string.Empty;
+        public int Ferohely { get; set; }
+        public bool Allapot { get; set; }
+        public int FoglalasokSzama { get; set; }
+        public int NoShowSzama { get; set; }
+        public int ToroltFoglalasokSzama { get; set; }
+        public double LefoglaltOrak { get; set; }
+        public double KarbantartasiOrak { get; set; }
+        public double ElerhetoOrak { get; set; }
+        public double KihasznaltsagSzazalek { get; set; }
+        public double NoShowAranySzazalek { get; set; }
+        public int HibajegyekSzama { get; set; }
+        public int NyitottHibajegyekSzama { get; set; }
+    }
+
+    public class KesoKulcsokRiportDto
+    {
+        public DateTime LekerdezesIdeje { get; set; }
+        public List<AktivKesoKulcsDto> AktivKesoKulcsok { get; set; } = new();
+        public List<HistorikusKesoLeadasDto> HistorikusKesoLeadasok { get; set; } = new();
+    }
+
+    public class AktivKesoKulcsDto
+    {
+        public int MozgasID { get; set; }
+        public int KulcsID { get; set; }
+        public string Megnevezes { get; set; } = string.Empty;
+        public bool MesterkulcsE { get; set; }
+        public string AtvevoNev { get; set; } = string.Empty;
+        public string AtvevoEmail { get; set; } = string.Empty;
+        public string PortasNev { get; set; } = string.Empty;
+        public DateTime KiadasIdo { get; set; }
+        public DateTime Hatarido { get; set; }
+        public int KesesPercek { get; set; }
+    }
+
+    public class HistorikusKesoLeadasDto
+    {
+        public int MozgasID { get; set; }
+        public int KulcsID { get; set; }
+        public string Megnevezes { get; set; } = string.Empty;
+        public bool MesterkulcsE { get; set; }
+        public string AtvevoNev { get; set; } = string.Empty;
+        public DateTime KiadasIdo { get; set; }
+        public DateTime Hatarido { get; set; }
+        public DateTime VisszavetelIdo { get; set; }
+        public int KesesPercek { get; set; }
+    }
+}

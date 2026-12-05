@@ -5,6 +5,7 @@
 @inject IJSRuntime JS
 @inject NavigationManager Navigation
 @inject ProjectLab1.Services.UserSessionService UserSession
+@inject ProjectLab1.Services.KulcsszekrenyErtesitoService Ertesito
 
 <PageTitle>Virtuális Kulcsszekrény</PageTitle>
 
@@ -48,7 +49,6 @@
         color: white;
         font-weight: bold;
         font-size: 1.1rem;
-        cursor: pointer;
         box-shadow: 2px 3px 6px rgba(0,0,0,0.4);
         border: 2px solid rgba(255,255,255,0.25);
         transition: transform 0.15s, filter 0.15s;
@@ -109,7 +109,6 @@
         <div><div class="legend-box statusz-Késik"></div> Késik (lejárt)</div>
         <div><div class="legend-box statusz-Közeli-foglalás"></div> Közeli foglalás (30p)</div>
         <div><div class="legend-box statusz-Késő-felvétel"></div> Késő felvétel</div>
-        <div class="text-muted ms-auto fst-italic"><i class="bi bi-info-circle"></i> Kattints egy kulcsra a kiemeléshez!</div>
     </div>
 
     @if (szekreny == null)
@@ -134,9 +133,8 @@
                                 tooltip += $" ({kulcs.AtvevoNev})";
                             }
 
-                            <div class="kulcs-akaszto statusz-@kulcs.Statusz.Replace(" ", "-") @(villogoKulcsId == kulcs.KulcsID ? "kiemelt" : "")"
-                                 title="@tooltip"
-                                 @onclick="() => Kiemeles(kulcs.KulcsID)">
+                            <div class="kulcs-akaszto statusz-@kulcs.Statusz.Replace(" ", "-") @(IsKulcsKiemelt(kulcs) ? "kiemelt" : "")"
+                                 title="@tooltip">
                                 @rovidNev
                             </div>
                         }
@@ -149,13 +147,14 @@
 
 @code {
     private List<VirtualisKulcsDto>? szekreny;
-    private int villogoKulcsId = 0;
     private System.Threading.Timer? autoFrissitesTimer;
+    private CancellationTokenSource? _kiemelesLejaratCts;
     private static readonly TimeSpan AutoFrissitesIntervallum = TimeSpan.FromSeconds(15);
 
     protected override async Task OnInitializedAsync()
     {
         if (AccessGuard.DenyIfMissingRole(UserSession, Navigation, "Portas", "Adminisztrator")) return;
+        Ertesito.OnFrissitesSzukseges += HandleKulcsMozgasErtesites;
         await AdatokBetoltese();
 
         autoFrissitesTimer = new System.Threading.Timer(async _ =>
@@ -176,26 +175,83 @@
 
     public void Dispose()
     {
+        Ertesito.OnFrissitesSzukseges -= HandleKulcsMozgasErtesites;
         autoFrissitesTimer?.Dispose();
+        _kiemelesLejaratCts?.Cancel();
+        _kiemelesLejaratCts?.Dispose();
+    }
+
+    private void HandleKulcsMozgasErtesites()
+    {
+        _ = InvokeAsync(async () =>
+        {
+            try
+            {
+                await AdatokBetoltese();
+                StateHasChanged();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+        });
     }
 
     private async Task AdatokBetoltese()
     {
         szekreny = await HttpAccess.GetJsonAsync<List<VirtualisKulcsDto>>(Http, Navigation, "api/kulcsmozgas/virtualis-szekreny");
+        UtolsoKiemelesLejaratIdozitese();
     }
 
-    private async Task Kiemeles(int kulcsId)
+    private void UtolsoKiemelesLejaratIdozitese()
     {
-        villogoKulcsId = kulcsId;
-        StateHasChanged();
+        _kiemelesLejaratCts?.Cancel();
+        _kiemelesLejaratCts?.Dispose();
+        _kiemelesLejaratCts = null;
 
-        await Task.Delay(60000);
-
-        if (villogoKulcsId == kulcsId)
+        if (szekreny == null)
         {
-            villogoKulcsId = 0;
-            StateHasChanged();
+            return;
         }
+
+        DateTime mostUtc = DateTime.UtcNow;
+        DateTime? legkozelebbiLejarat = szekreny
+            .Where(k => k.KiemeltE && k.KiemelesVegeUtc.HasValue && k.KiemelesVegeUtc.Value > mostUtc)
+            .Select(k => k.KiemelesVegeUtc!.Value)
+            .OrderBy(t => t)
+            .FirstOrDefault();
+
+        if (legkozelebbiLejarat == default)
+        {
+            return;
+        }
+
+        TimeSpan varakozas = legkozelebbiLejarat.Value - mostUtc + TimeSpan.FromMilliseconds(50);
+        var cts = new CancellationTokenSource();
+        _kiemelesLejaratCts = cts;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(varakozas, cts.Token);
+                await InvokeAsync(() =>
+                {
+                    UtolsoKiemelesLejaratIdozitese();
+                    StateHasChanged();
+                });
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+        });
+    }
+
+    private bool IsKulcsKiemelt(VirtualisKulcsDto kulcs)
+    {
+        return kulcs.KiemeltE && (!kulcs.KiemelesVegeUtc.HasValue || kulcs.KiemelesVegeUtc.Value > DateTime.UtcNow);
     }
 
     // Csoportosítás szintek szerint a számok alapján (0-99 = Földszint, 100-asok = 1. emelet, stb.)
@@ -206,21 +262,24 @@
             if (szekreny == null) return Array.Empty<IGrouping<int, VirtualisKulcsDto>>();
 
             return szekreny
-                .GroupBy(k => 
-                {
-                    if (k.MesterkulcsE) return 99; // Mesterkulcs az alsó sorba kerül
-                    
-                    // Kinyerjük az első számot a teremnévből (pl. I1 -> 1, I102 -> 102, 210 -> 210)
-                    var match = Regex.Match(k.Teremszam, @"\d+");
-                    if (match.Success && int.TryParse(match.Value, out int szam))
-                    {
-                        if (szam < 100) return 0; // Földszint (I1, I2, PC0, stb.)
-                        return szam / 100; // 100-asok -> 1, 200-asok -> 2, stb.
-                    }
-                    return 10; // Egyéb (ha nincs benne szám)
-                })
+                .GroupBy(GetPolcSzint)
                 .OrderBy(g => g.Key);
         }
+    }
+
+    private static int GetPolcSzint(VirtualisKulcsDto k)
+    {
+        if (k.MesterkulcsE) return 99; // Mesterkulcs az alsó sorba kerül
+
+        // Kinyerjük az első számot a teremnévből (pl. I1 -> 1, I102 -> 102, 210 -> 210)
+        var match = Regex.Match(k.Teremszam, @"\d+");
+        if (match.Success && int.TryParse(match.Value, out int szam))
+        {
+            if (szam < 100) return 0; // Földszint (I1, I2, PC0, stb.)
+            return szam / 100; // 100-asok -> 1, 200-asok -> 2, stb.
+        }
+
+        return 10; // Egyéb (ha nincs benne szám)
     }
 
     private string GetPolcNev(int szint) => szint switch
@@ -245,5 +304,7 @@
         public string AtvevoNev { get; set; } = "";
         public string Teremszam { get; set; } = "";
         public bool MesterkulcsE { get; set; }
+        public bool KiemeltE { get; set; }
+        public DateTime? KiemelesVegeUtc { get; set; }
     }
 }

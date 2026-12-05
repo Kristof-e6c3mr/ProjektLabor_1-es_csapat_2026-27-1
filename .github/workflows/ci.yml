@@ -12,23 +12,50 @@ jobs:
 
     steps:
     - name: Kód letöltése (Checkout)
-      uses: actions/checkout@v3
+      uses: actions/checkout@v4
 
     - name: .NET környezet beállítása
-      uses: actions/setup-dotnet@v3
+      uses: actions/setup-dotnet@v4
       with:
-        dotnet-version: '8.0.x'
+        dotnet-version: '10.0.x'
 
     - name: Linter ellenőrzés (Format check)
       run: |
         dotnet format WebApi/WebApi.csproj --verify-no-changes
+        dotnet format ProjectLab1/ProjectLab1.csproj --verify-no-changes
         dotnet format WebApi.Tests/WebApi.Tests.csproj --verify-no-changes
 
     - name: Függőségek telepítése (Restore)
-      run: dotnet restore WebApi.Tests/WebApi.Tests.csproj
+      run: dotnet restore ProjectLab1.slnx
 
     - name: Kód fordítása (Build)
-      run: dotnet build WebApi.Tests/WebApi.Tests.csproj --no-restore
+      run: dotnet build ProjectLab1.slnx --no-restore
 
-    - name: Tesztek futtatása (Test)
-      run: dotnet test WebApi.Tests/WebApi.Tests.csproj --no-build --verbosity normal
+    - name: Tesztek és lefedettség futtatása (Test & Coverage)
+      run: dotnet test WebApi.Tests/WebApi.Tests.csproj --no-build --verbosity normal --collect:"XPlat Code Coverage" --results-directory ./TestResults
+
+    - name: Tesztlefedettség összegzése
+      run: |
+        python3 - <<'EOF'
+        import glob, xml.etree.ElementTree as ET, os
+        files = glob.glob("TestResults/**/coverage.cobertura.xml", recursive=True)
+        if not files:
+            raise SystemExit("Nem található coverage.cobertura.xml!")
+        tree = ET.parse(files[0])
+        root = tree.getroot()
+        line_rate = float(root.attrib.get("line-rate", 0)) * 100
+        branch_rate = float(root.attrib.get("branch-rate", 0)) * 100
+        summary = f"### Tesztlefedettség\n- Sorlefedettség: **{line_rate:.2f}%**\n- Áglefedettség: **{branch_rate:.2f}%**\n"
+        print(summary)
+        step_summary = os.environ.get("GITHUB_STEP_SUMMARY")
+        if step_summary:
+            with open(step_summary, "a", encoding="utf-8") as f:
+                f.write(summary)
+        EOF
+
+    - name: Lefedettségi riport feltöltése
+      uses: actions/upload-artifact@v4
+      if: always()
+      with:
+        name: coverage-report
+        path: TestResults/**/coverage.cobertura.xml

@@ -114,9 +114,10 @@ namespace WebApi.Controllers
             var adminId = int.Parse(User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? "1");
             _context.AuditLogok.Add(new AuditLog
             {
-                Muvelet = "Karbantartás Rögzítése",
+                Muvelet = AuditLogMuveletek.KarbantartasRogzites,
                 Reszletek = $"Karbantartás rögzítve a(z) {teremszam} teremhez ({utcKezdo:yyyy.MM.dd HH:mm} - {utcZaro:HH:mm}): {karbantartas.Leiras}",
                 UzemeltetesiIgazgatoID = adminId,
+                KarbantartasiIdosav = karbantartas,
                 Idobelyeg = DateTime.UtcNow
             });
 
@@ -156,9 +157,10 @@ namespace WebApi.Controllers
             var adminId = int.Parse(User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? "1");
             _context.AuditLogok.Add(new AuditLog
             {
-                Muvelet = "Karbantartás Módosítása",
+                Muvelet = AuditLogMuveletek.KarbantartasModositas,
                 Reszletek = $"Karbantartás frissítve a(z) {teremszam} teremnél ({utcKezdo:yyyy.MM.dd HH:mm} - {utcZaro:HH:mm}).",
                 UzemeltetesiIgazgatoID = adminId,
+                KarbantartasID = karbantartas.KarbantartasID,
                 Idobelyeg = DateTime.UtcNow
             });
 
@@ -171,17 +173,22 @@ namespace WebApi.Controllers
         {
             var karbantartas = await _context.KarbantartasiIdosavok
                 .Include(k => k.Terem)
+                .Include(k => k.AuditLogok)
                 .FirstOrDefaultAsync(k => k.KarbantartasID == id);
 
             if (karbantartas == null) return NotFound();
 
             string teremszam = karbantartas.Terem?.Teremszam ?? "Ismeretlen";
+            foreach (var naplo in karbantartas.AuditLogok)
+            {
+                naplo.KarbantartasID = null;
+            }
             _context.KarbantartasiIdosavok.Remove(karbantartas);
 
             var adminId = int.Parse(User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? "1");
             _context.AuditLogok.Add(new AuditLog
             {
-                Muvelet = "Karbantartás Törlése",
+                Muvelet = AuditLogMuveletek.KarbantartasTorles,
                 Reszletek = $"Karbantartás törölve a(z) {teremszam} teremből.",
                 UzemeltetesiIgazgatoID = adminId,
                 Idobelyeg = DateTime.UtcNow

@@ -3,6 +3,7 @@
 @inject IJSRuntime JS
 @inject NavigationManager Navigation
 @inject ProjectLab1.Services.UserSessionService UserSession
+@inject ProjectLab1.Services.KulcsszekrenyErtesitoService SzekrenyErtesito
 
 <PageTitle>Kulcs Kiadása</PageTitle>
 
@@ -199,6 +200,7 @@
 
         if (response.IsSuccessStatusCode)
         {
+            SzekrenyErtesito.Ertesit();
             rendszerUzenet = "Kulcs sikeresen visszavéve! A tiltás feloldva.";
             // Újratöltjük az adatokat, így eltűnik a piros doboz és megjelenik a kiadható kulcsok listája
             await TartozasokBetoltese();
@@ -224,6 +226,7 @@
 
         if (response.IsSuccessStatusCode)
         {
+            SzekrenyErtesito.Ertesit();
             rendszerUzenet = "Kulcs sikeresen kiadva!";
             Reset(); // Visszaállítjuk az űrlapot a következő oktatóhoz
         }

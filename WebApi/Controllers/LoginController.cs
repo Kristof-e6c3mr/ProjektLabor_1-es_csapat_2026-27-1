@@ -8,6 +8,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 
 using WebApi.Data;
+using WebApi.Models;
 
 namespace WebApi.Controllers
 {
@@ -38,8 +39,39 @@ namespace WebApi.Controllers
             // BCrypt jelszó ellenőrzés a plain-text helyett
             if (user == null || !BCrypt.Net.BCrypt.Verify(request.Password, user.Jelszo))
             {
+                int? naploUserId = user?.Id;
+                if (!naploUserId.HasValue)
+                {
+                    var elsoId = await _context.Felhasznalok.Select(f => f.Id).FirstOrDefaultAsync();
+                    if (elsoId > 0)
+                    {
+                        naploUserId = elsoId;
+                    }
+                }
+
+                if (naploUserId.HasValue)
+                {
+                    _context.AuditLogok.Add(new AuditLog
+                    {
+                        Muvelet = AuditLogMuveletek.SikertelenBejelentkezes,
+                        Reszletek = $"Sikertelen bejelentkezési kísérlet a következő azonosítóval: {request.Username}",
+                        UzemeltetesiIgazgatoID = naploUserId.Value,
+                        Idobelyeg = DateTime.UtcNow
+                    });
+                    await _context.SaveChangesAsync();
+                }
+
                 return Unauthorized("Hibás felhasználónév vagy jelszó.");
             }
+
+            _context.AuditLogok.Add(new AuditLog
+            {
+                Muvelet = AuditLogMuveletek.SikeresBejelentkezes,
+                Reszletek = $"Sikeres bejelentkezés: {user.Nev} ({user.Szerepkor})",
+                UzemeltetesiIgazgatoID = user.Id,
+                Idobelyeg = DateTime.UtcNow
+            });
+            await _context.SaveChangesAsync();
 
             var key = Encoding.ASCII.GetBytes("NagyonTitkosKulcsAmiLegalabb32KarakterHosszu!");
             var tokenHandler = new JwtSecurityTokenHandler();

@@ -30,6 +30,9 @@ namespace WebApi.Models
         [JsonIgnore]
         public ICollection<AuditLog> AuditLogok { get; set; } = new List<AuditLog>();
 
+        [JsonIgnore]
+        public ICollection<KulcsMozgas> KulcsMozgasok { get; set; } = new List<KulcsMozgas>();
+
         // Kapcsolat
         [JsonIgnore]
         public ICollection<Felszereltseg> IgenyeltFelszereltsegek { get; set; } = new List<Felszereltseg>();

@@ -157,6 +157,50 @@ namespace WebApi.Tests
             var tartozasok = await tartozasResponse.Content.ReadFromJsonAsync<List<TartozasDto>>();
 
             Assert.DoesNotContain(tartozasok!, t => t.KulcsID == i3Kulcs.KulcsID);
+
+            using var verifyScope = _factory.Services.CreateScope();
+            var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var lezartMozgas = await verifyDb.KulcsMozgasok
+                .Where(km => km.KulcsID == i3Kulcs.KulcsID)
+                .OrderByDescending(km => km.Idobelyeg)
+                .FirstOrDefaultAsync();
+
+            Assert.NotNull(lezartMozgas);
+            Assert.NotNull(lezartMozgas.Hatarido);
+            Assert.NotNull(lezartMozgas.VisszavetelIdo);
+            Assert.Equal(portas.Id, lezartMozgas.VisszavevoPortasID);
+        }
+
+        [Fact]
+        public async Task KulcsVisszavetele_HataridonTul_KesedelmesAuditLogotRogzit()
+        {
+            var client = _factory.CreateClient();
+            var token = await BejelentkezesAsync(client, PortasEmail, SeedPassword);
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+            using var scope = _factory.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var i101Terem = await db.Termek.FirstAsync(t => t.Teremszam == "I101");
+            var i101Kulcs = await db.Kulcsok.FirstAsync(k => k.TeremID == i101Terem.TeremID);
+            Assert.True(i101Kulcs.KiadvaE);
+
+            var visszavetelResponse = await client.PostAsync($"/api/kulcsmozgas/visszavetel/{i101Kulcs.KulcsID}", null);
+            Assert.True(visszavetelResponse.IsSuccessStatusCode);
+
+            using var verifyScope = _factory.Services.CreateScope();
+            var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var lezartMozgas = await verifyDb.KulcsMozgasok
+                .Where(km => km.KulcsID == i101Kulcs.KulcsID)
+                .OrderByDescending(km => km.Idobelyeg)
+                .FirstAsync();
+
+            Assert.NotNull(lezartMozgas.VisszavetelIdo);
+            Assert.True(lezartMozgas.VisszavetelIdo > lezartMozgas.Hatarido);
+
+            var kesedelmesLog = await verifyDb.AuditLogok
+                .Where(a => a.Muvelet == WebApi.Models.AuditLogMuveletek.KesedelmesKulcsleadas && a.Reszletek.Contains("I101"))
+                .FirstOrDefaultAsync();
+            Assert.NotNull(kesedelmesLog);
         }
 
         private static async Task<string> BejelentkezesAsync(HttpClient client, string username, string password)

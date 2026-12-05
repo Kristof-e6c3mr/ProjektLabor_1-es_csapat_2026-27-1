@@ -26,6 +26,24 @@ namespace WebApi.Data
         {
             base.OnModelCreating(modelBuilder);
 
+            // --- EGYEDI INDEXEK ÉS ADATBÁZIS-SZINTŰ MEGSZORÍTÁSOK ---
+            modelBuilder.Entity<Felhasznalo>()
+                .HasIndex(f => f.Email)
+                .IsUnique();
+
+            modelBuilder.Entity<Terem>()
+                .HasIndex(t => t.Teremszam)
+                .IsUnique();
+
+            modelBuilder.Entity<Terem>()
+                .ToTable(t => t.HasCheckConstraint("CK_Termek_Ferohely_Pozitiv", "\"Ferohely\" > 0"));
+
+            modelBuilder.Entity<Foglalas>()
+                .ToTable(t => t.HasCheckConstraint("CK_Foglalasok_Idoszak_Ervenyes", "\"ZaroIdo\" > \"KezdoIdo\""));
+
+            modelBuilder.Entity<KarbantartasiIdosav>()
+                .ToTable(t => t.HasCheckConstraint("CK_KarbantartasiIdosavok_Idoszak_Ervenyes", "\"ZaroIdo\" > \"KezdoIdo\""));
+
             // --- KULCSMOZGÁS KAPCSOLATOK PONTOSÍTÁSA ---
             modelBuilder.Entity<KulcsMozgas>()
                 .HasOne(km => km.Atvevo)
@@ -37,6 +55,18 @@ namespace WebApi.Data
                 .HasOne(km => km.Portas)
                 .WithMany(f => f.PortasKulcsMozgasok)
                 .HasForeignKey(km => km.PortasID)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            modelBuilder.Entity<KulcsMozgas>()
+                .HasOne(km => km.VisszavevoPortas)
+                .WithMany()
+                .HasForeignKey(km => km.VisszavevoPortasID)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            modelBuilder.Entity<KulcsMozgas>()
+                .HasOne(km => km.Foglalas)
+                .WithMany(f => f.KulcsMozgasok)
+                .HasForeignKey(km => km.FoglalasID)
                 .OnDelete(DeleteBehavior.Restrict);
 
             // Biztosítjuk, hogy ne legyen többszörös cascade delete hiba körkörös kapcsolatoknál

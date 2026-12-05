@@ -57,7 +57,7 @@ namespace WebApi.Services
 
                             db.AuditLogok.Add(new AuditLog
                             {
-                                Muvelet = "No-show Foglalás",
+                                Muvelet = AuditLogMuveletek.NoShowFoglalas,
                                 Reszletek = $"No-show: {oktatoNev} nem vette fel a kulcsot a(z) {teremszam} teremre ({kezdoHelyi:yyyy.MM.dd HH:mm}-{zaroHelyi:HH:mm}). A foglalás 'MegNemJelent' státuszba került, a terem felszabadult.",
                                 UzemeltetesiIgazgatoID = uzemeltetoId != 0 ? uzemeltetoId : foglalas.OktatoID,
                                 FoglalasID = foglalas.FoglalasID,
