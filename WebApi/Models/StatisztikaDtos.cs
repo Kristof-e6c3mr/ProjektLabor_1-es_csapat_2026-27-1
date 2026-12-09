@@ -31,6 +31,7 @@ namespace WebApi.Models
         public int OsszesToroltFoglalas { get; set; }
         public int OsszesKulcsKiadas { get; set; }
         public int OsszesKulcsVisszavetel { get; set; }
+        public int OsszesKesoLeadas { get; set; }
         public int OsszesHibajegy { get; set; }
         public List<ForgalmiIdoszakPontDto> Pontok { get; set; } = new();
     }
@@ -44,6 +45,7 @@ namespace WebApi.Models
         public int ToroltFoglalasokSzama { get; set; }
         public int KulcsKiadasokSzama { get; set; }
         public int KulcsVisszavetelekSzama { get; set; }
+        public int KesoLeadasokSzama { get; set; }
         public int HibajegyekSzama { get; set; }
     }
 

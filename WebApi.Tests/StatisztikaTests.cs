@@ -137,8 +137,56 @@ namespace WebApi.Tests
             Assert.True(heti.OsszesNoShow >= 2);
             Assert.True(heti.OsszesKulcsKiadas >= 4);
 
+            var haviResponse = await client.GetAsync("/api/statisztikak/forgalom?tipus=havi");
+            Assert.Equal(HttpStatusCode.OK, haviResponse.StatusCode);
+            var havi = await haviResponse.Content.ReadFromJsonAsync<ForgalmiKimutatasDto>();
+            Assert.NotNull(havi);
+            Assert.Equal("havi", havi.Tipus);
+            Assert.Equal(30, havi.Pontok.Count);
+            Assert.True(havi.OsszesFoglalas >= heti.OsszesFoglalas);
+            Assert.True(havi.OsszesKulcsKiadas >= heti.OsszesKulcsKiadas);
+
             var hibasTipus = await client.GetAsync("/api/statisztikak/forgalom?tipus=eves");
             Assert.Equal(HttpStatusCode.BadRequest, hibasTipus.StatusCode);
+        }
+
+        [Fact]
+        public async Task ForgalmiKimutatas_TeremSzuresevel_CsakAKivalasztottTeremAdataitAdjaVissza()
+        {
+            var client = _factory.CreateClient();
+            var token = await BejelentkezesAsync(client, IgazgatoEmail, SeedPassword);
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+            int pc0Id;
+            int i1Id;
+            using (var scope = _factory.Services.CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                pc0Id = await db.Termek.Where(t => t.Teremszam == "PC0").Select(t => t.TeremID).FirstAsync();
+                i1Id = await db.Termek.Where(t => t.Teremszam == "I1").Select(t => t.TeremID).FirstAsync();
+            }
+
+            var osszes = await client.GetFromJsonAsync<ForgalmiKimutatasDto>("/api/statisztikak/forgalom?tipus=havi");
+            Assert.NotNull(osszes);
+
+            var pc0 = await client.GetFromJsonAsync<ForgalmiKimutatasDto>($"/api/statisztikak/forgalom?tipus=havi&teremId={pc0Id}");
+            Assert.NotNull(pc0);
+            Assert.Equal(30, pc0.Pontok.Count);
+            Assert.Equal(1, pc0.OsszesFoglalas);
+            Assert.Equal(1, pc0.OsszesKulcsKiadas);
+            Assert.Equal(0, pc0.OsszesNoShow);
+            Assert.Equal(1, pc0.OsszesKesoLeadas);
+            Assert.Equal(1, pc0.OsszesHibajegy);
+            Assert.True(pc0.OsszesFoglalas < osszes.OsszesFoglalas);
+            Assert.True(osszes.OsszesKesoLeadas >= 1);
+
+            var i1 = await client.GetFromJsonAsync<ForgalmiKimutatasDto>($"/api/statisztikak/forgalom?tipus=havi&teremId={i1Id}");
+            Assert.NotNull(i1);
+            Assert.Equal(1, i1.OsszesFoglalas);
+            Assert.Equal(1, i1.OsszesNoShow);
+            Assert.Equal(1, i1.OsszesKulcsKiadas);
+            Assert.Equal(0, i1.OsszesKesoLeadas);
+            Assert.Equal(1, i1.OsszesHibajegy);
         }
 
         [Fact]
@@ -209,6 +257,14 @@ namespace WebApi.Tests
             var csv = await response.Content.ReadAsStringAsync();
             Assert.Contains("Teremszam;Ferohely;Foglalasok", csv);
             Assert.Contains("PC0;", csv);
+            Assert.Contains(";1,5;2;82;1,8;", csv);
+            Assert.DoesNotContain(";1.5;", csv);
+
+            var haviCsvResponse = await client.GetAsync("/api/statisztikak/export?tipus=forgalom-havi");
+            Assert.Equal(HttpStatusCode.OK, haviCsvResponse.StatusCode);
+            var haviCsv = await haviCsvResponse.Content.ReadAsStringAsync();
+            var sorok = haviCsv.Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries);
+            Assert.Equal(31, sorok.Length); // 1 fejléc + 30 napi sor
         }
 
         [Fact]

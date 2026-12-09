@@ -12,13 +12,13 @@
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
         <div>
             <h3 class="mb-0">Statisztikák & Forgalmi Riportok</h3>
-            <small class="text-muted">Teremkihasználtság, napi és heti forgalmi kimutatások, valamint határidőn túli kulcsleadások</small>
+            <small class="text-muted">Teremkihasználtság, napi, heti és havi forgalmi kimutatások, valamint határidőn túli kulcsleadások</small>
         </div>
         <div class="d-flex flex-wrap gap-2">
             <button class="btn btn-outline-success btn-sm" @onclick='() => CsvExport("teremkihasznaltsag")' disabled="@exportFolyamatban">
                 <span class="bi bi-download"></span> Kihasználtság CSV
             </button>
-            <button class="btn btn-outline-success btn-sm" @onclick='() => CsvExport(forgalomTipus == "napi" ? "forgalom-napi" : "forgalom-heti")' disabled="@exportFolyamatban">
+            <button class="btn btn-outline-success btn-sm" @onclick='() => CsvExport($"forgalom-{forgalomTipus}")' disabled="@exportFolyamatban">
                 <span class="bi bi-download"></span> Forgalom CSV
             </button>
             <button class="btn btn-outline-success btn-sm" @onclick='() => CsvExport("keso-kulcsok")' disabled="@exportFolyamatban">
@@ -192,9 +192,9 @@
                 <div class="card h-100 border-warning shadow-sm">
                     <div class="card-body">
                         <div class="text-muted small text-uppercase fw-semibold">Késő leadások</div>
-                        <div class="fs-2 fw-bold text-warning">@(osszesito.AktivKesoKulcsokSzama + osszesito.HistorikusKesoLeadasokSzama)</div>
+                        <div class="fs-2 fw-bold text-warning">@osszesito.HistorikusKesoLeadasokSzama</div>
                         <div class="small text-muted">
-                            Aktív: <strong>@osszesito.AktivKesoKulcsokSzama</strong> · Időszaki: @osszesito.HistorikusKesoLeadasokSzama
+                            Kiválasztott időszakban
                         </div>
                     </div>
                 </div>
@@ -212,119 +212,7 @@
             </div>
         </div>
 
-        <!-- 4. NAPI / HETI FORGALMI KIMUTATÁS (100% OFFLINE SVG DIAGRAM) -->
-        <div class="card shadow-sm mb-4">
-            <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2">
-                <div>
-                    <h5 class="mb-0">Napi és heti forgalmi kimutatás</h5>
-                    @if (forgalom != null)
-                    {
-                        <small class="text-muted">
-                            Időszak: @forgalom.Tol.ToLocalTime().ToString("yyyy.MM.dd.") – @forgalom.Ig.ToLocalTime().ToString("yyyy.MM.dd.")
-                        </small>
-                    }
-                </div>
-                <div class="d-flex flex-wrap align-items-center gap-2">
-                    <div class="btn-group btn-group-sm" role="group">
-                        <button type="button" class="btn @(forgalomTipus == "heti" ? "btn-primary" : "btn-outline-primary")" @onclick='() => ForgalomTipusValtas("heti")'>
-                            Heti (7 nap)
-                        </button>
-                        <button type="button" class="btn @(forgalomTipus == "napi" ? "btn-primary" : "btn-outline-primary")" @onclick='() => ForgalomTipusValtas("napi")'>
-                            Napi (24 óra)
-                        </button>
-                    </div>
-                    <input type="date" class="form-control form-control-sm" style="width: 150px;"
-                           @bind="forgalomDatum" @bind:after="ForgalomBetoltese" />
-                </div>
-            </div>
-            <div class="card-body">
-                @if (forgalom != null && forgalom.Pontok.Any())
-                {
-                    <div class="d-flex flex-wrap gap-3 mb-3 small">
-                        <span><span class="d-inline-block rounded-1 me-1" style="width:12px;height:12px;background:#0d6efd;"></span> Foglalások (@forgalom.OsszesFoglalas)</span>
-                        <span><span class="d-inline-block rounded-1 me-1" style="width:12px;height:12px;background:#198754;"></span> Kulcskiadások (@forgalom.OsszesKulcsKiadas)</span>
-                        <span><span class="d-inline-block rounded-1 me-1" style="width:12px;height:12px;background:#dc3545;"></span> No-show (@forgalom.OsszesNoShow)</span>
-                        <span><span class="d-inline-block rounded-1 me-1" style="width:12px;height:12px;background:#ffc107;"></span> Hibajegyek (@forgalom.OsszesHibajegy)</span>
-                    </div>
-
-                    var maxErtek = Math.Max(1, forgalom.Pontok.Max(p => Math.Max(Math.Max(p.FoglalasokSzama, p.KulcsKiadasokSzama), Math.Max(p.NoShowSzama, p.HibajegyekSzama))));
-                    const double svgW = 860;
-                    const double svgH = 260;
-                    const double padLeft = 42;
-                    const double padRight = 16;
-                    const double padTop = 18;
-                    const double padBottom = 46;
-                    double plotW = svgW - padLeft - padRight;
-                    double plotH = svgH - padTop - padBottom;
-                    int pontDb = forgalom.Pontok.Count;
-                    double slotW = plotW / pontDb;
-                    double barW = Math.Max(3, Math.Min(16, (slotW * 0.78) / 4.0));
-                    double groupW = barW * 4.0;
-
-                    <div class="w-100 overflow-auto">
-                        <svg viewBox="0 0 @Inv(svgW) @Inv(svgH)" class="w-100" style="min-width: 620px; max-height: 290px;" role="img" aria-label="Forgalmi kimutatás grafikon">
-                            @for (int i = 0; i <= 4; i++)
-                            {
-                                double yVal = maxErtek * i / 4.0;
-                                double y = padTop + plotH - (plotH * i / 4.0);
-                                <line x1="@Inv(padLeft)" y1="@Inv(y)" x2="@Inv(svgW - padRight)" y2="@Inv(y)" stroke="#e9ecef" stroke-width="1" />
-                                @((MarkupString)$"<text x=\"{Inv(padLeft - 6)}\" y=\"{Inv(y + 4)}\" text-anchor=\"end\" font-size=\"11\" fill=\"#6c757d\">{Math.Round(yVal, 1).ToString("0.#", CultureInfo.InvariantCulture)}</text>")
-                            }
-
-                            <line x1="@Inv(padLeft)" y1="@Inv(padTop + plotH)" x2="@Inv(svgW - padRight)" y2="@Inv(padTop + plotH)" stroke="#adb5bd" stroke-width="1.2" />
-
-                            @for (int i = 0; i < pontDb; i++)
-                            {
-                                var p = forgalom.Pontok[i];
-                                double slotX = padLeft + i * slotW;
-                                double startX = slotX + (slotW - groupW) / 2.0;
-
-                                double hFogl = plotH * p.FoglalasokSzama / maxErtek;
-                                double hKulcs = plotH * p.KulcsKiadasokSzama / maxErtek;
-                                double hNoShow = plotH * p.NoShowSzama / maxErtek;
-                                double hHiba = plotH * p.HibajegyekSzama / maxErtek;
-
-                                <g>
-                                    @if (p.FoglalasokSzama > 0)
-                                    {
-                                        <rect x="@Inv(startX)" y="@Inv(padTop + plotH - hFogl)" width="@Inv(barW - 1)" height="@Inv(hFogl)" fill="#0d6efd" rx="2">
-                                            <title>@p.Cimke — Foglalások: @p.FoglalasokSzama</title>
-                                        </rect>
-                                    }
-                                    @if (p.KulcsKiadasokSzama > 0)
-                                    {
-                                        <rect x="@Inv(startX + barW)" y="@Inv(padTop + plotH - hKulcs)" width="@Inv(barW - 1)" height="@Inv(hKulcs)" fill="#198754" rx="2">
-                                            <title>@p.Cimke — Kulcskiadások: @p.KulcsKiadasokSzama</title>
-                                        </rect>
-                                    }
-                                    @if (p.NoShowSzama > 0)
-                                    {
-                                        <rect x="@Inv(startX + barW * 2)" y="@Inv(padTop + plotH - hNoShow)" width="@Inv(barW - 1)" height="@Inv(hNoShow)" fill="#dc3545" rx="2">
-                                            <title>@p.Cimke — No-show: @p.NoShowSzama</title>
-                                        </rect>
-                                    }
-                                    @if (p.HibajegyekSzama > 0)
-                                    {
-                                        <rect x="@Inv(startX + barW * 3)" y="@Inv(padTop + plotH - hHiba)" width="@Inv(barW - 1)" height="@Inv(hHiba)" fill="#ffc107" rx="2">
-                                            <title>@p.Cimke — Hibajegyek: @p.HibajegyekSzama</title>
-                                        </rect>
-                                    }
-
-                                    @if (forgalomTipus == "heti" || i % 2 == 0)
-                                    {
-                                        double labelX = slotX + slotW / 2.0;
-                                        double labelY = padTop + plotH + 18;
-                                        @((MarkupString)$"<text x=\"{Inv(labelX)}\" y=\"{Inv(labelY)}\" text-anchor=\"middle\" font-size=\"11\" fill=\"#495057\">{System.Net.WebUtility.HtmlEncode(p.Cimke)}</text>")
-                                    }
-                                </g>
-                            }
-                        </svg>
-                    </div>
-                }
-            </div>
-        </div>
-
-        <!-- 5. TEREMKIHASZNÁLTSÁGI STATISZTIKA (OFFLINE SVG TOP 10 + TÁBLÁZAT) -->
+        <!-- 4. TEREMKIHASZNÁLTSÁGI STATISZTIKA (OFFLINE SVG TOP 10 + TÁBLÁZAT) -->
         <div class="row g-4 mb-4">
             <div class="col-lg-5">
                 <div class="card shadow-sm h-100">
@@ -447,8 +335,8 @@
             </div>
         </div>
 
-        <!-- 6. HISTORIKUS KÉSEDELMES KULCSLEADÁSOK -->
-        <div class="card shadow-sm">
+        <!-- 5. HISTORIKUS KÉSEDELMES KULCSLEADÁSOK -->
+        <div class="card shadow-sm mb-4">
             <div class="card-header bg-white d-flex justify-content-between align-items-center">
                 <h5 class="mb-0">Időszakban késve leadott kulcsok</h5>
                 <span class="badge bg-secondary">@(kesoKulcsok?.HistorikusKesoLeadasok.Count ?? 0) db</span>
@@ -490,6 +378,140 @@
                 }
             </div>
         </div>
+
+        <!-- 6. NAPI / HETI / HAVI FORGALMI KIMUTATÁS (100% OFFLINE SVG DIAGRAM) -->
+        <div class="card shadow-sm">
+            <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <div>
+                    <h5 class="mb-0">Napi, heti és havi forgalmi kimutatás</h5>
+                    @if (forgalom != null)
+                    {
+                        <small class="text-muted">
+                            Időszak: @forgalom.Tol.ToLocalTime().ToString("yyyy.MM.dd.") – @forgalom.Ig.ToLocalTime().ToString("yyyy.MM.dd.")
+                            · Terem: @(forgalomTeremId > 0 ? (termek?.FirstOrDefault(t => t.TeremID == forgalomTeremId)?.Teremszam ?? $"#{forgalomTeremId}") : "Összes terem")
+                        </small>
+                    }
+                </div>
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    <select class="form-select form-select-sm" style="width: auto; min-width: 170px;"
+                            @bind="forgalomTeremId" @bind:after="ForgalomBetoltese" aria-label="Terem kiválasztása a forgalmi kimutatáshoz">
+                        <option value="0">-- Összes terem --</option>
+                        @if (termek != null)
+                        {
+                            @foreach (var t in termek)
+                            {
+                                <option value="@t.TeremID">@t.Teremszam (@t.Ferohely fő)</option>
+                            }
+                        }
+                    </select>
+                    <div class="btn-group btn-group-sm" role="group">
+                        <button type="button" class="btn @(forgalomTipus == "havi" ? "btn-primary" : "btn-outline-primary")" @onclick='() => ForgalomTipusValtas("havi")'>
+                            Havi (1 hónap)
+                        </button>
+                        <button type="button" class="btn @(forgalomTipus == "heti" ? "btn-primary" : "btn-outline-primary")" @onclick='() => ForgalomTipusValtas("heti")'>
+                            Heti (7 nap)
+                        </button>
+                        <button type="button" class="btn @(forgalomTipus == "napi" ? "btn-primary" : "btn-outline-primary")" @onclick='() => ForgalomTipusValtas("napi")'>
+                            Napi (24 óra)
+                        </button>
+                    </div>
+                    <input type="date" class="form-control form-control-sm" style="width: 150px;"
+                           @bind="forgalomDatum" @bind:after="ForgalomBetoltese" />
+                </div>
+            </div>
+            <div class="card-body">
+                @if (forgalom != null && forgalom.Pontok.Any())
+                {
+                    <div class="d-flex flex-wrap gap-3 mb-3 small">
+                        <span><span class="d-inline-block rounded-1 me-1" style="width:12px;height:12px;background:#0d6efd;"></span> Foglalások (@forgalom.OsszesFoglalas)</span>
+                        <span><span class="d-inline-block rounded-1 me-1" style="width:12px;height:12px;background:#198754;"></span> Kulcskiadások (@forgalom.OsszesKulcsKiadas)</span>
+                        <span><span class="d-inline-block rounded-1 me-1" style="width:12px;height:12px;background:#dc3545;"></span> No-show (@forgalom.OsszesNoShow)</span>
+                        <span><span class="d-inline-block rounded-1 me-1" style="width:12px;height:12px;background:#ffc107;"></span> Késő leadások (@forgalom.OsszesKesoLeadas)</span>
+                    </div>
+
+                    var maxErtek = Math.Max(1, forgalom.Pontok.Max(p => Math.Max(Math.Max(p.FoglalasokSzama, p.KulcsKiadasokSzama), Math.Max(p.NoShowSzama, p.KesoLeadasokSzama))));
+                    const double svgW = 860;
+                    const double svgH = 260;
+                    const double padLeft = 42;
+                    const double padRight = 16;
+                    const double padTop = 18;
+                    const double padBottom = 46;
+                    double plotW = svgW - padLeft - padRight;
+                    double plotH = svgH - padTop - padBottom;
+                    int pontDb = forgalom.Pontok.Count;
+                    double slotW = plotW / pontDb;
+                    double barW = Math.Max(3, Math.Min(16, (slotW * 0.78) / 4.0));
+                    double groupW = barW * 4.0;
+
+                    <div class="w-100 overflow-auto">
+                        <svg viewBox="0 0 @Inv(svgW) @Inv(svgH)" class="w-100" style="min-width: 620px; max-height: 290px;" role="img" aria-label="Forgalmi kimutatás grafikon">
+                            @for (int i = 0; i <= 4; i++)
+                            {
+                                double yVal = maxErtek * i / 4.0;
+                                double y = padTop + plotH - (plotH * i / 4.0);
+                                <line x1="@Inv(padLeft)" y1="@Inv(y)" x2="@Inv(svgW - padRight)" y2="@Inv(y)" stroke="#e9ecef" stroke-width="1" />
+                                @((MarkupString)$"<text x=\"{Inv(padLeft - 6)}\" y=\"{Inv(y + 4)}\" text-anchor=\"end\" font-size=\"11\" fill=\"#6c757d\">{Math.Round(yVal, 1).ToString("0.#", CultureInfo.InvariantCulture)}</text>")
+                            }
+
+                            <line x1="@Inv(padLeft)" y1="@Inv(padTop + plotH)" x2="@Inv(svgW - padRight)" y2="@Inv(padTop + plotH)" stroke="#adb5bd" stroke-width="1.2" />
+
+                            @for (int i = 0; i < pontDb; i++)
+                            {
+                                var p = forgalom.Pontok[i];
+                                double slotX = padLeft + i * slotW;
+                                double startX = slotX + (slotW - groupW) / 2.0;
+
+                                double hFogl = plotH * p.FoglalasokSzama / maxErtek;
+                                double hKulcs = plotH * p.KulcsKiadasokSzama / maxErtek;
+                                double hNoShow = plotH * p.NoShowSzama / maxErtek;
+                                double hKeso = plotH * p.KesoLeadasokSzama / maxErtek;
+
+                                bool mutassaCimket = forgalomTipus switch
+                                {
+                                    "heti" => true,
+                                    "havi" => i % 3 == 0 || i == pontDb - 1,
+                                    _ => i % 2 == 0
+                                };
+
+                                <g>
+                                    @if (p.FoglalasokSzama > 0)
+                                    {
+                                        <rect x="@Inv(startX)" y="@Inv(padTop + plotH - hFogl)" width="@Inv(barW - 1)" height="@Inv(hFogl)" fill="#0d6efd" rx="2">
+                                            <title>@p.Cimke — Foglalások: @p.FoglalasokSzama</title>
+                                        </rect>
+                                    }
+                                    @if (p.KulcsKiadasokSzama > 0)
+                                    {
+                                        <rect x="@Inv(startX + barW)" y="@Inv(padTop + plotH - hKulcs)" width="@Inv(barW - 1)" height="@Inv(hKulcs)" fill="#198754" rx="2">
+                                            <title>@p.Cimke — Kulcskiadások: @p.KulcsKiadasokSzama</title>
+                                        </rect>
+                                    }
+                                    @if (p.NoShowSzama > 0)
+                                    {
+                                        <rect x="@Inv(startX + barW * 2)" y="@Inv(padTop + plotH - hNoShow)" width="@Inv(barW - 1)" height="@Inv(hNoShow)" fill="#dc3545" rx="2">
+                                            <title>@p.Cimke — No-show: @p.NoShowSzama</title>
+                                        </rect>
+                                    }
+                                    @if (p.KesoLeadasokSzama > 0)
+                                    {
+                                        <rect x="@Inv(startX + barW * 3)" y="@Inv(padTop + plotH - hKeso)" width="@Inv(barW - 1)" height="@Inv(hKeso)" fill="#ffc107" rx="2">
+                                            <title>@p.Cimke — Késő leadások: @p.KesoLeadasokSzama</title>
+                                        </rect>
+                                    }
+
+                                    @if (mutassaCimket)
+                                    {
+                                        double labelX = slotX + slotW / 2.0;
+                                        double labelY = padTop + plotH + 18;
+                                        @((MarkupString)$"<text x=\"{Inv(labelX)}\" y=\"{Inv(labelY)}\" text-anchor=\"middle\" font-size=\"11\" fill=\"#495057\">{System.Net.WebUtility.HtmlEncode(p.Cimke)}</text>")
+                                    }
+                                </g>
+                            }
+                        </svg>
+                    </div>
+                }
+            </div>
+        </div>
     }
 </div>
 
@@ -500,6 +522,7 @@
 
     private string forgalomTipus = "heti";
     private DateTime forgalomDatum = DateTime.Today;
+    private int forgalomTeremId = 0;
     private bool csakAktivTermek = true;
 
     private bool betoltesFolyamatban;
@@ -636,8 +659,9 @@
         try
         {
             string datumParam = forgalomDatum.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            string teremQuery = forgalomTeremId > 0 ? $"&teremId={forgalomTeremId}" : string.Empty;
             forgalom = await HttpAccess.GetJsonAsync<ForgalmiKimutatasDto>(
-                Http, Navigation, $"api/statisztikak/forgalom?tipus={forgalomTipus}&datum={datumParam}");
+                Http, Navigation, $"api/statisztikak/forgalom?tipus={forgalomTipus}&datum={datumParam}{teremQuery}");
         }
         catch (Exception)
         {
@@ -655,7 +679,13 @@
             string igParam = szuroIg.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
             string datumParam = forgalomDatum.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
-            var response = await Http.GetAsync($"api/statisztikak/export?tipus={exportTipus}&tol={tolParam}&ig={igParam}&datum={datumParam}");
+            int? exportTeremId = exportTipus.StartsWith("forgalom-", StringComparison.OrdinalIgnoreCase)
+                ? (forgalomTeremId > 0 ? forgalomTeremId : null)
+                : (exportTipus == "teremkihasznaltsag" && kivalasztottTeremId > 0 ? kivalasztottTeremId : null);
+
+            string teremQuery = exportTeremId.HasValue ? $"&teremId={exportTeremId.Value}" : string.Empty;
+
+            var response = await Http.GetAsync($"api/statisztikak/export?tipus={exportTipus}&tol={tolParam}&ig={igParam}&datum={datumParam}{teremQuery}");
             if (HttpAccess.RedirectIfDenied(response, Navigation)) return;
 
             response.EnsureSuccessStatusCode();
@@ -728,6 +758,7 @@
         public int OsszesToroltFoglalas { get; set; }
         public int OsszesKulcsKiadas { get; set; }
         public int OsszesKulcsVisszavetel { get; set; }
+        public int OsszesKesoLeadas { get; set; }
         public int OsszesHibajegy { get; set; }
         public List<ForgalmiIdoszakPontDto> Pontok { get; set; } = new();
     }
@@ -741,6 +772,7 @@
         public int ToroltFoglalasokSzama { get; set; }
         public int KulcsKiadasokSzama { get; set; }
         public int KulcsVisszavetelekSzama { get; set; }
+        public int KesoLeadasokSzama { get; set; }
         public int HibajegyekSzama { get; set; }
     }
 

@@ -10,6 +10,8 @@ namespace WebApi.Services
 {
     public class StatisztikaService
     {
+        private static readonly CultureInfo MagyarKultura = CultureInfo.GetCultureInfo("hu-HU");
+
         private readonly AppDbContext _context;
         private readonly double _napiNyitvatartasiOrak;
 
@@ -133,7 +135,7 @@ namespace WebApi.Services
             };
         }
 
-        public async Task<ForgalmiKimutatasDto> GetForgalmiKimutatasAsync(string tipus, DateTime? datum)
+        public async Task<ForgalmiKimutatasDto> GetForgalmiKimutatasAsync(string tipus, DateTime? datum, int? teremId = null)
         {
             string normalizaltTipus = tipus.Trim().ToLowerInvariant();
             DateTime hivatkozasiNapUtc = datum.HasValue ? ToUtc(datum.Value).Date : DateTime.UtcNow.Date;
@@ -157,6 +159,21 @@ namespace WebApi.Services
                     });
                 }
             }
+            else if (normalizaltTipus == "havi")
+            {
+                tolUtc = hivatkozasiNapUtc.AddDays(-29);
+                igExclusiveUtc = hivatkozasiNapUtc.AddDays(1);
+
+                for (int nap = 0; nap < 30; nap++)
+                {
+                    var napDatum = tolUtc.AddDays(nap);
+                    pontok.Add(new ForgalmiIdoszakPontDto
+                    {
+                        Cimke = $"{napDatum:MM.dd}",
+                        Idopont = napDatum
+                    });
+                }
+            }
             else
             {
                 normalizaltTipus = "heti";
@@ -174,23 +191,36 @@ namespace WebApi.Services
                 }
             }
 
-            var foglalasok = await _context.Foglalasok
-                .Where(f => f.KezdoIdo >= tolUtc && f.KezdoIdo < igExclusiveUtc)
-                .ToListAsync();
+            var foglalasokQuery = _context.Foglalasok
+                .Where(f => f.KezdoIdo >= tolUtc && f.KezdoIdo < igExclusiveUtc);
 
-            var kiadasok = await _context.KulcsMozgasok
-                .Where(km => km.Idobelyeg >= tolUtc && km.Idobelyeg < igExclusiveUtc)
-                .ToListAsync();
+            var kiadasokQuery = _context.KulcsMozgasok
+                .Where(km => km.Idobelyeg >= tolUtc && km.Idobelyeg < igExclusiveUtc);
 
-            var visszavetelek = await _context.KulcsMozgasok
+            var visszavetelekQuery = _context.KulcsMozgasok
                 .Where(km => km.VisszavetelIdo.HasValue &&
                              km.VisszavetelIdo.Value >= tolUtc &&
-                             km.VisszavetelIdo.Value < igExclusiveUtc)
-                .ToListAsync();
+                             km.VisszavetelIdo.Value < igExclusiveUtc);
 
-            var hibak = await _context.Hibak
-                .Where(h => h.LetrehozasDatuma >= tolUtc && h.LetrehozasDatuma < igExclusiveUtc)
-                .ToListAsync();
+            var hibakQuery = _context.Hibak
+                .Where(h => h.LetrehozasDatuma >= tolUtc && h.LetrehozasDatuma < igExclusiveUtc);
+
+            if (teremId.HasValue)
+            {
+                foglalasokQuery = foglalasokQuery.Where(f => f.TeremID == teremId.Value);
+                kiadasokQuery = kiadasokQuery.Where(km =>
+                    (km.Kulcs != null && km.Kulcs.TeremID == teremId.Value) ||
+                    (km.Foglalas != null && km.Foglalas.TeremID == teremId.Value));
+                visszavetelekQuery = visszavetelekQuery.Where(km =>
+                    (km.Kulcs != null && km.Kulcs.TeremID == teremId.Value) ||
+                    (km.Foglalas != null && km.Foglalas.TeremID == teremId.Value));
+                hibakQuery = hibakQuery.Where(h => h.TeremID == teremId.Value);
+            }
+
+            var foglalasok = await foglalasokQuery.ToListAsync();
+            var kiadasok = await kiadasokQuery.ToListAsync();
+            var visszavetelek = await visszavetelekQuery.ToListAsync();
+            var hibak = await hibakQuery.ToListAsync();
 
             int GetBucketIndex(DateTime idopont)
             {
@@ -199,7 +229,7 @@ namespace WebApi.Services
                     return Math.Clamp((int)(idopont - tolUtc).TotalHours, 0, 23);
                 }
 
-                return Math.Clamp((int)(idopont.Date - tolUtc).TotalDays, 0, 6);
+                return Math.Clamp((int)(idopont.Date - tolUtc).TotalDays, 0, pontok.Count - 1);
             }
 
             foreach (var f in foglalasok)
@@ -226,7 +256,12 @@ namespace WebApi.Services
 
             foreach (var v in visszavetelek)
             {
-                pontok[GetBucketIndex(v.VisszavetelIdo!.Value)].KulcsVisszavetelekSzama++;
+                var pont = pontok[GetBucketIndex(v.VisszavetelIdo!.Value)];
+                pont.KulcsVisszavetelekSzama++;
+                if (v.Hatarido.HasValue && v.VisszavetelIdo.Value > v.Hatarido.Value)
+                {
+                    pont.KesoLeadasokSzama++;
+                }
             }
 
             foreach (var h in hibak)
@@ -244,6 +279,7 @@ namespace WebApi.Services
                 OsszesToroltFoglalas = pontok.Sum(p => p.ToroltFoglalasokSzama),
                 OsszesKulcsKiadas = pontok.Sum(p => p.KulcsKiadasokSzama),
                 OsszesKulcsVisszavetel = pontok.Sum(p => p.KulcsVisszavetelekSzama),
+                OsszesKesoLeadas = pontok.Sum(p => p.KesoLeadasokSzama),
                 OsszesHibajegy = pontok.Sum(p => p.HibajegyekSzama),
                 Pontok = pontok
             };
@@ -423,28 +459,38 @@ namespace WebApi.Services
             };
         }
 
-        public async Task<(string FileName, byte[] Content)> ExportCsvAsync(string riportTipus, DateTime? tol, DateTime? ig, DateTime? datum)
+        public async Task<(string FileName, byte[] Content)> ExportCsvAsync(string riportTipus, DateTime? tol, DateTime? ig, DateTime? datum, int? teremId = null)
         {
             var sb = new StringBuilder();
             string tipus = riportTipus.Trim().ToLowerInvariant();
             string fajlNev;
 
-            if (tipus == "forgalom-napi" || tipus == "forgalom-heti")
+            if (tipus == "forgalom-napi" || tipus == "forgalom-heti" || tipus == "forgalom-havi")
             {
-                string forgalomTipus = tipus == "forgalom-napi" ? "napi" : "heti";
-                var riport = await GetForgalmiKimutatasAsync(forgalomTipus, datum ?? ig);
+                string forgalomTipus = tipus switch
+                {
+                    "forgalom-napi" => "napi",
+                    "forgalom-havi" => "havi",
+                    _ => "heti"
+                };
+                var riport = await GetForgalmiKimutatasAsync(forgalomTipus, datum ?? ig, teremId);
                 fajlNev = $"forgalmi_kimutatas_{forgalomTipus}_{DateTime.UtcNow:yyyyMMdd_HHmm}.csv";
 
-                sb.AppendLine("Idoszak;Foglalasok;NoShow;Torolt;KulcsKiadasok;KulcsVisszavetelek;Hibajegyek");
+                sb.AppendLine("Idoszak;Foglalasok;NoShow;Torolt;KulcsKiadasok;KulcsVisszavetelek;KesoLeadasok;Hibajegyek");
                 foreach (var p in riport.Pontok)
                 {
+                    string idoszakCimke = forgalomTipus == "havi"
+                        ? p.Idopont.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
+                        : p.Cimke;
+
                     sb.AppendLine(string.Join(";",
-                        CsvMezo(p.Cimke),
+                        CsvMezo(idoszakCimke),
                         p.FoglalasokSzama,
                         p.NoShowSzama,
                         p.ToroltFoglalasokSzama,
                         p.KulcsKiadasokSzama,
                         p.KulcsVisszavetelekSzama,
+                        p.KesoLeadasokSzama,
                         p.HibajegyekSzama));
                 }
             }
@@ -480,7 +526,7 @@ namespace WebApi.Services
             }
             else
             {
-                var lista = await GetTeremKihasznaltsagAsync(tol, ig, null);
+                var lista = await GetTeremKihasznaltsagAsync(tol, ig, teremId);
                 fajlNev = $"teremkihasznaltsag_{DateTime.UtcNow:yyyyMMdd_HHmm}.csv";
 
                 sb.AppendLine("Teremszam;Ferohely;Foglalasok;NoShow;Torolt;LefoglaltOrak;KarbantartasiOrak;ElerhetoOrak;KihasznaltsagSzazalek;NoShowAranySzazalek;Hibajegyek");
@@ -492,11 +538,11 @@ namespace WebApi.Services
                         t.FoglalasokSzama,
                         t.NoShowSzama,
                         t.ToroltFoglalasokSzama,
-                        t.LefoglaltOrak.ToString("0.##", CultureInfo.InvariantCulture),
-                        t.KarbantartasiOrak.ToString("0.##", CultureInfo.InvariantCulture),
-                        t.ElerhetoOrak.ToString("0.##", CultureInfo.InvariantCulture),
-                        t.KihasznaltsagSzazalek.ToString("0.#", CultureInfo.InvariantCulture),
-                        t.NoShowAranySzazalek.ToString("0.#", CultureInfo.InvariantCulture),
+                        t.LefoglaltOrak.ToString("0.##", MagyarKultura),
+                        t.KarbantartasiOrak.ToString("0.##", MagyarKultura),
+                        t.ElerhetoOrak.ToString("0.##", MagyarKultura),
+                        t.KihasznaltsagSzazalek.ToString("0.#", MagyarKultura),
+                        t.NoShowAranySzazalek.ToString("0.#", MagyarKultura),
                         t.HibajegyekSzama));
                 }
             }
