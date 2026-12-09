@@ -35,6 +35,12 @@ namespace WebApi.Data
                 .HasIndex(t => t.Teremszam)
                 .IsUnique();
 
+            modelBuilder.Entity<AuditLog>()
+                .HasIndex(a => a.Idobelyeg);
+
+            modelBuilder.Entity<AuditLog>()
+                .HasIndex(a => new { a.Muvelet, a.Idobelyeg });
+
             modelBuilder.Entity<Terem>()
                 .ToTable(t => t.HasCheckConstraint("CK_Termek_Ferohely_Pozitiv", "\"Ferohely\" > 0"));
 

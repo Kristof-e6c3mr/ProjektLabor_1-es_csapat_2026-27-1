@@ -87,9 +87,13 @@ namespace WebApi.Migrations
 
                     b.HasIndex("FoglalasID");
 
+                    b.HasIndex("Idobelyeg");
+
                     b.HasIndex("KarbantartasID");
 
                     b.HasIndex("MesterkulcsJogosultsagID");
+
+                    b.HasIndex("Muvelet", "Idobelyeg");
 
                     b.HasIndex("UzemeltetesiIgazgatoID");
 

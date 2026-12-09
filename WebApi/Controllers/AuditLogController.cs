@@ -23,9 +23,69 @@ namespace WebApi.Controllers
             [FromQuery] DateTime? tol = null,
             [FromQuery] DateTime? ig = null,
             [FromQuery] string? muvelet = null,
-            [FromQuery] string? kereses = null)
+            [FromQuery] string? kereses = null,
+            [FromQuery] int? oldal = null,
+            [FromQuery] int? oldalMeret = null)
+        {
+            var query = BuildAuditLogQuery(tol, ig, muvelet, kereses);
+
+            if (oldal.HasValue || oldalMeret.HasValue)
+            {
+                int aktualisOldal = Math.Max(1, oldal ?? 1);
+                int meret = Math.Clamp(oldalMeret ?? 25, 1, 200);
+                int osszesDarab = await query.CountAsync();
+                Response.Headers["X-Total-Count"] = osszesDarab.ToString();
+
+                var lapozott = await ProjectAuditLog(query)
+                    .Skip((aktualisOldal - 1) * meret)
+                    .Take(meret)
+                    .ToListAsync();
+
+                return Ok(lapozott);
+            }
+
+            var logok = await ProjectAuditLog(query).ToListAsync();
+            return Ok(logok);
+        }
+
+        [HttpGet("lapozott")]
+        public async Task<IActionResult> GetLapozottAuditLogok(
+            [FromQuery] DateTime? tol = null,
+            [FromQuery] DateTime? ig = null,
+            [FromQuery] string? muvelet = null,
+            [FromQuery] string? kereses = null,
+            [FromQuery] int oldal = 1,
+            [FromQuery] int oldalMeret = 25)
+        {
+            int meret = Math.Clamp(oldalMeret, 1, 200);
+            var query = BuildAuditLogQuery(tol, ig, muvelet, kereses);
+            int osszesDarab = await query.CountAsync();
+            int osszesOldal = Math.Max(1, (int)Math.Ceiling(osszesDarab / (double)meret));
+            int aktualisOldal = Math.Clamp(oldal, 1, osszesOldal);
+
+            var elemek = await ProjectAuditLog(query)
+                .Skip((aktualisOldal - 1) * meret)
+                .Take(meret)
+                .ToListAsync();
+
+            return Ok(new
+            {
+                Elemek = elemek,
+                OsszesDarab = osszesDarab,
+                Oldal = aktualisOldal,
+                OldalMeret = meret,
+                OsszesOldal = osszesOldal
+            });
+        }
+
+        private IQueryable<Models.AuditLog> BuildAuditLogQuery(
+            DateTime? tol,
+            DateTime? ig,
+            string? muvelet,
+            string? kereses)
         {
             var query = _context.AuditLogok
+                .AsNoTracking()
                 .Include(a => a.UzemeltetesiIgazgato)
                 .AsQueryable();
 
@@ -62,19 +122,21 @@ namespace WebApi.Controllers
                     (a.UzemeltetesiIgazgato != null && a.UzemeltetesiIgazgato.Nev.ToLower().Contains(minta)));
             }
 
-            var logok = await query
-                .Select(a => new
-                {
-                    NaploID = a.NaploID,
-                    Idobelyeg = a.Idobelyeg,
-                    Muvelet = a.Muvelet,
-                    Reszletek = a.Reszletek,
-                    FelelosNev = a.UzemeltetesiIgazgato != null ? a.UzemeltetesiIgazgato.Nev : "Rendszer"
-                })
+            return query
                 .OrderByDescending(a => a.Idobelyeg)
-                .ToListAsync();
+                .ThenByDescending(a => a.NaploID);
+        }
 
-            return Ok(logok);
+        private static IQueryable<object> ProjectAuditLog(IQueryable<Models.AuditLog> query)
+        {
+            return query.Select(a => new
+            {
+                NaploID = a.NaploID,
+                Idobelyeg = a.Idobelyeg,
+                Muvelet = a.Muvelet,
+                Reszletek = a.Reszletek,
+                FelelosNev = a.UzemeltetesiIgazgato != null ? a.UzemeltetesiIgazgato.Nev : "Rendszer"
+            });
         }
 
         [HttpGet("muveletek")]

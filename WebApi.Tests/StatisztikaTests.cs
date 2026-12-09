@@ -307,6 +307,44 @@ namespace WebApi.Tests
             Assert.Contains(osszesites, o => o.Muvelet == AuditLogMuveletek.NoShowFoglalas && o.Darab >= 2);
         }
 
+        [Fact]
+        public async Task AuditLog_Lapozas_HelyesOldalakatEsDarabszamotAdVissza()
+        {
+            var client = _factory.CreateClient();
+            var token = await BejelentkezesAsync(client, IgazgatoEmail, SeedPassword);
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+            var osszes = await client.GetFromJsonAsync<List<AuditLogListaDto>>("/api/auditlog");
+            Assert.NotNull(osszes);
+            Assert.True(osszes.Count >= 4);
+
+            var oldal1 = await client.GetFromJsonAsync<AuditLogLapozottDto>("/api/auditlog/lapozott?oldal=1&oldalMeret=2");
+            var oldal2 = await client.GetFromJsonAsync<AuditLogLapozottDto>("/api/auditlog/lapozott?oldal=2&oldalMeret=2");
+            Assert.NotNull(oldal1);
+            Assert.NotNull(oldal2);
+            Assert.Equal(osszes.Count, oldal1.OsszesDarab);
+            Assert.Equal(1, oldal1.Oldal);
+            Assert.Equal(2, oldal1.Elemek.Count);
+            Assert.Equal(2, oldal2.Oldal);
+            Assert.Equal(2, oldal2.Elemek.Count);
+            Assert.Equal((int)Math.Ceiling(osszes.Count / 2.0), oldal1.OsszesOldal);
+            Assert.NotEqual(oldal1.Elemek[0].NaploID, oldal2.Elemek[0].NaploID);
+            Assert.Equal(osszes[0].NaploID, oldal1.Elemek[0].NaploID);
+            Assert.Equal(osszes[2].NaploID, oldal2.Elemek[0].NaploID);
+
+            var tulNagyOldal = await client.GetFromJsonAsync<AuditLogLapozottDto>("/api/auditlog/lapozott?oldal=999&oldalMeret=2");
+            Assert.NotNull(tulNagyOldal);
+            Assert.Equal(oldal1.OsszesOldal, tulNagyOldal.Oldal);
+
+            var headerResponse = await client.GetAsync("/api/auditlog?oldal=1&oldalMeret=2");
+            headerResponse.EnsureSuccessStatusCode();
+            Assert.True(headerResponse.Headers.TryGetValues("X-Total-Count", out var totalValues));
+            Assert.Equal(osszes.Count.ToString(), totalValues!.First());
+            var headerLista = await headerResponse.Content.ReadFromJsonAsync<List<AuditLogListaDto>>();
+            Assert.NotNull(headerLista);
+            Assert.Equal(2, headerLista.Count);
+        }
+
         private static async Task<string> BejelentkezesAsync(HttpClient client, string username, string password)
         {
             var loginResponse = await client.PostAsJsonAsync("/api/login", new { Username = username, Password = password });
@@ -334,6 +372,15 @@ namespace WebApi.Tests
         {
             public string Muvelet { get; set; } = string.Empty;
             public int Darab { get; set; }
+        }
+
+        private sealed class AuditLogLapozottDto
+        {
+            public List<AuditLogListaDto> Elemek { get; set; } = new();
+            public int OsszesDarab { get; set; }
+            public int Oldal { get; set; }
+            public int OldalMeret { get; set; }
+            public int OsszesOldal { get; set; }
         }
     }
 }
