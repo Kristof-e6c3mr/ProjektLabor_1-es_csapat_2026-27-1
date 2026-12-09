@@ -74,7 +74,7 @@ namespace WebApi.Controllers
 
             _context.AuditLogok.Add(new AuditLog
             {
-                Muvelet = "Hibajegy Bejelentése",
+                Muvelet = AuditLogMuveletek.HibajegyBejelentes,
                 Reszletek = $"Hiba bejelentve ({teremszam}): {dto.Leiras} (Bejelentette: {portasNev} portás).",
                 UzemeltetesiIgazgatoID = dto.PortasID,
                 Idobelyeg = DateTime.UtcNow
@@ -100,7 +100,7 @@ namespace WebApi.Controllers
             var adminId = int.Parse(User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? "1");
             _context.AuditLogok.Add(new AuditLog
             {
-                Muvelet = "Hibajegy Státusz Módosítás",
+                Muvelet = AuditLogMuveletek.HibajegyStatuszModositas,
                 Reszletek = $"A(z) {teremszam} terembe bejelentett hibajegy állapota megváltozott: {(dto.Allapot ? "Javítva" : "Folyamatban")}.",
                 UzemeltetesiIgazgatoID = adminId,
                 Idobelyeg = DateTime.UtcNow
@@ -127,7 +127,7 @@ namespace WebApi.Controllers
             var adminId = int.Parse(User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? "1");
             _context.AuditLogok.Add(new AuditLog
             {
-                Muvelet = "Hibajegy Törlése",
+                Muvelet = AuditLogMuveletek.HibajegyTorles,
                 Reszletek = $"Hibajegy törölve a(z) {teremszam} teremhez rögzítve ({leiras}).",
                 UzemeltetesiIgazgatoID = adminId,
                 Idobelyeg = DateTime.UtcNow

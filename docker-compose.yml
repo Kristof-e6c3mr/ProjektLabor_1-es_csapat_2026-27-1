@@ -4,26 +4,30 @@ services:
     image: ${DOCKER_REGISTRY-}projectlab1
     build:
       context: .
-      dockerfile: ProjectLab1/Dockerfile 
+      dockerfile: ProjectLab1/Dockerfile
     depends_on:
       - webapi
     environment:
       - TZ=Europe/Budapest
+      - ApiBaseUrl=http://webapi:8080/
     ports:
-      - "5000:8080" 
+      - "5000:8080"
 
   #WEB API
   webapi:
     image: ${DOCKER_REGISTRY-}webapi
     build:
       context: ./WebApi
-      dockerfile: Dockerfile 
+      dockerfile: Dockerfile
     depends_on:
-      - db
+      db:
+        condition: service_healthy
     environment:
       - ConnectionStrings__DefaultConnection=Host=db;Port=5432;Database=BlazorAppDb;Username=admin;Password=YourSecurePassword123!
       - SEED_PASSWORD=titkos123 # Innen olvassa ki a tesztadatok jelszavát
       - TZ=Europe/Budapest
+    ports:
+      - "8080:8080"
 
   #POSTGRES
   db:
@@ -37,6 +41,11 @@ services:
       - "5432:5432"
     volumes:
       - pgdata_new:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U admin -d BlazorAppDb"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
 
 volumes:
   pgdata_new:

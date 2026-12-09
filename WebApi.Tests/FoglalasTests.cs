@@ -152,6 +152,52 @@ namespace WebApi.Tests
             var deleteResponse = await client.DeleteAsync($"/api/foglalasok/{torlendo.FoglalasID}");
 
             Assert.True(deleteResponse.IsSuccessStatusCode);
+
+            // A törölt foglalás eltűnik az aktív listából, de statisztikai célból megmarad "Torolve" státusszal
+            var frissitettFoglalasok = await client.GetFromJsonAsync<List<FoglalasListaDto>>("/api/foglalasok/sajat/4");
+            Assert.NotNull(frissitettFoglalasok);
+            Assert.DoesNotContain(frissitettFoglalasok, f => f.FoglalasID == torlendo.FoglalasID);
+
+            using var scope = _factory.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var toroltDbFoglalas = await db.Foglalasok.FirstOrDefaultAsync(f => f.FoglalasID == torlendo.FoglalasID);
+            Assert.NotNull(toroltDbFoglalas);
+            Assert.Equal("Torolve", toroltDbFoglalas.Allapot);
+        }
+
+        [Fact]
+        public async Task UjFoglalas_FelszereltsegIgennyel_ElmentiAFelszereltsegeket()
+        {
+            var client = _factory.CreateClient();
+            var token = await BejelentkezesAsync(client, OktatoEmail, SeedPassword);
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+            using var scope = _factory.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var i2Terem = await db.Termek.FirstAsync(t => t.Teremszam == "I2");
+            var projektor = await db.Set<WebApi.Models.Felszereltseg>().FirstAsync(f => f.Nev == "Projektor");
+
+            var kezdet = DateTime.UtcNow.Date.AddDays(6).AddHours(10);
+            var ujFoglalas = new UjFoglalasDto
+            {
+                TeremID = i2Terem.TeremID,
+                OktatoID = 4,
+                KezdoIdo = kezdet,
+                ZaroIdo = kezdet.AddMinutes(90),
+                FelszereltsegIDs = new List<int> { projektor.FelszereltsegID }
+            };
+
+            var response = await client.PostAsJsonAsync("/api/foglalasok", ujFoglalas);
+            Assert.True(response.IsSuccessStatusCode);
+
+            using var verifyScope = _factory.Services.CreateScope();
+            var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var mentett = await verifyDb.Foglalasok
+                .Include(f => f.IgenyeltFelszereltsegek)
+                .FirstOrDefaultAsync(f => f.TeremID == i2Terem.TeremID && f.KezdoIdo == kezdet);
+
+            Assert.NotNull(mentett);
+            Assert.Contains(mentett.IgenyeltFelszereltsegek, f => f.FelszereltsegID == projektor.FelszereltsegID);
         }
 
         private static async Task<string> BejelentkezesAsync(HttpClient client, string username, string password)
@@ -180,6 +226,7 @@ namespace WebApi.Tests
             public int OktatoID { get; set; }
             public DateTime KezdoIdo { get; set; }
             public DateTime ZaroIdo { get; set; }
+            public List<int>? FelszereltsegIDs { get; set; }
         }
 
         private sealed class FoglalasListaDto

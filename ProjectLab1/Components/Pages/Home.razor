@@ -123,11 +123,20 @@ else
             else if (UserSession.Role == "UzemeltetesiIgazgato")
             {
                 <div class="col-md-6">
+                    <div class="card h-100 border-primary shadow-sm">
+                        <div class="card-body">
+                            <h5 class="card-title text-primary">Statisztikák & Riportok</h5>
+                            <p class="card-text">Napi, heti és havi forgalmi kimutatások, teremkihasználtsági statisztikák, késedelmes kulcsleadások és CSV export.</p>
+                            <a href="statisztikak" class="btn btn-primary">Statisztikák megtekintése</a>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-6">
                     <div class="card h-100 border-dark shadow-sm">
                         <div class="card-body">
-                            <h5 class="card-title">Riportok & Elemzések</h5>
-                            <p class="card-text">Teremkihasználtsági statisztikák, riportok generálása és biztonsági eseménynaplók elemzése.</p>
-                            <a href="riportok" class="btn btn-dark">Riportok megtekintése</a>
+                            <h5 class="card-title">Audit Log Elemzés</h5>
+                            <p class="card-text">Biztonsági és megfelelőségi eseménynaplók részletes szűrése és ellenőrzése.</p>
+                            <a href="audit-log" class="btn btn-dark">Audit log megtekintése</a>
                         </div>
                     </div>
                 </div>

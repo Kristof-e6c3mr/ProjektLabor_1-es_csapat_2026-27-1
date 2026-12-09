@@ -1,23 +1,84 @@
 ﻿@page "/riportok"
+@page "/audit-log"
+@using System.Globalization
 @inject HttpClient Http
 @inject NavigationManager Navigation
 @inject ProjectLab1.Services.UserSessionService UserSession
 
-<PageTitle>Riportok & Elemzések</PageTitle>
+<PageTitle>Audit Log Elemzés</PageTitle>
 
-<div class="container mt-4">
+<div class="container-fluid mt-3 mb-5">
     <div class="d-flex justify-content-between align-items-center mb-3">
-        <h3>Rendszer Audit Logok & Riportok</h3>
-        <button class="btn btn-outline-secondary btn-sm" @onclick="AdatokBetoltese">
+        <div>
+            <h3 class="mb-0">Rendszer Audit Log Elemzés</h3>
+            <small class="text-muted">Biztonsági és megfelelőségi eseménynaplók szűrése és vizsgálata</small>
+        </div>
+        <button class="btn btn-outline-secondary btn-sm" @onclick="() => AdatokBetoltese(false)">
             <span class="bi bi-arrow-clockwise"></span> Frissítés
         </button>
     </div>
-    <hr />
 
     @if (!string.IsNullOrEmpty(hibaUzenet))
     {
-        <div class="alert alert-danger mb-4">@hibaUzenet</div>
+        <div class="alert alert-danger mb-3">@hibaUzenet</div>
     }
+
+    <!-- Művelettípus gyors-összesítő jelvények -->
+    @if (muveletOsszesites != null && muveletOsszesites.Any())
+    {
+        <div class="d-flex flex-wrap gap-2 mb-3">
+            <button type="button"
+                    class="btn btn-sm @(string.IsNullOrEmpty(szuroMuvelet) ? "btn-dark" : "btn-outline-dark")"
+                    @onclick='() => MuveletGyorsSzures("")'>
+                Összes (@muveletOsszesites.Sum(m => m.Darab))
+            </button>
+            @foreach (var m in muveletOsszesites)
+            {
+                <button type="button"
+                        class="btn btn-sm @(szuroMuvelet == m.Muvelet ? "btn-primary" : "btn-outline-secondary")"
+                        @onclick="() => MuveletGyorsSzures(m.Muvelet)">
+                    @m.Muvelet <span class="badge bg-light text-dark ms-1">@m.Darab</span>
+                </button>
+            }
+        </div>
+    }
+
+    <!-- Szűrősáv -->
+    <div class="card shadow-sm mb-3">
+        <div class="card-body">
+            <div class="row g-3 align-items-end">
+                <div class="col-md-2">
+                    <label class="form-label small fw-semibold mb-1">Dátumtól</label>
+                    <input type="date" class="form-control form-control-sm" @bind="szuroTol" />
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label small fw-semibold mb-1">Dátumig</label>
+                    <input type="date" class="form-control form-control-sm" @bind="szuroIg" />
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label small fw-semibold mb-1">Művelet típusa</label>
+                    <select class="form-select form-select-sm" @bind="szuroMuvelet">
+                        <option value="">-- Összes művelet --</option>
+                        @if (muveletOsszesites != null)
+                        {
+                            @foreach (var m in muveletOsszesites)
+                            {
+                                <option value="@m.Muvelet">@m.Muvelet (@m.Darab)</option>
+                            }
+                        }
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label small fw-semibold mb-1">Keresés (részletek / felelős)</label>
+                    <input type="text" class="form-control form-control-sm" @bind="szuroKereses" placeholder="Pl. I1, No-show, Kiss..." />
+                </div>
+                <div class="col-md-2 d-flex gap-2">
+                    <button class="btn btn-primary btn-sm flex-grow-1" @onclick="() => AdatokBetoltese(true)">Szűrés</button>
+                    <button class="btn btn-outline-secondary btn-sm" @onclick="SzurokTorlese" title="Szűrők alaphelyzetbe">Törlés</button>
+                </div>
+            </div>
+        </div>
+    </div>
 
     @if (auditLogok == null)
     {
@@ -25,43 +86,92 @@
     }
     else if (!auditLogok.Any())
     {
-        <div class="alert alert-info">Jelenleg nincsenek rögzített eseménynaplók a rendszerben.</div>
+        <div class="alert alert-info">A megadott szűrési feltételekkel nincs megjeleníthető eseménynapló.</div>
     }
     else
     {
         <div class="card shadow-sm">
-            <div class="card-body p-0">
-                <table class="table table-striped table-hover align-middle mb-0">
-                    <thead class="table-dark">
-                        <tr>
-                            <th>ID</th>
-                            <th>Időpont</th>
-                            <th>Művelet típusa</th>
-                            <th>Részletek</th>
-                            <th>Felelős / Üzemeltető</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach (var log in auditLogok)
-                        {
-                            <tr>
-                                <td>@log.NaploID</td>
-                                <td>@log.Idobelyeg.ToLocalTime().ToString("yyyy. MM. dd. HH:mm:ss")</td>
-                                <td><span class="badge bg-primary">@log.Muvelet</span></td>
-                                <td>@log.Reszletek</td>
-                                <td class="fw-bold">@log.FelelosNev</td>
-                            </tr>
-                        }
-                    </tbody>
-                </table>
+            <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2 py-2">
+                <span class="small text-muted">
+                    Összes találat: <strong>@osszesDarab db</strong>
+                    <span class="ms-2">(@aktualisOldal / @osszesOldal. oldal)</span>
+                </span>
+                <div class="d-flex align-items-center gap-2">
+                    <label class="small text-muted mb-0" for="auditOldalMeret">Oldalméret:</label>
+                    <select id="auditOldalMeret" class="form-select form-select-sm w-auto" value="@oldalMeret" @onchange="OldalMeretValtas">
+                        <option value="10">10</option>
+                        <option value="25">25</option>
+                        <option value="50">50</option>
+                        <option value="100">100</option>
+                    </select>
+                </div>
             </div>
+            <div class="card-body p-0">
+                <div class="table-responsive">
+                    <table class="table table-striped table-hover align-middle mb-0">
+                        <thead class="table-dark">
+                            <tr>
+                                <th>ID</th>
+                                <th>Időpont</th>
+                                <th>Művelet típusa</th>
+                                <th>Részletek</th>
+                                <th>Felelős / Felhasználó</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var log in auditLogok)
+                            {
+                                <tr>
+                                    <td>@log.NaploID</td>
+                                    <td class="text-nowrap">@log.Idobelyeg.ToLocalTime().ToString("yyyy. MM. dd. HH:mm:ss")</td>
+                                    <td><span class="badge @GetMuveletBadgeClass(log.Muvelet)">@log.Muvelet</span></td>
+                                    <td>@log.Reszletek</td>
+                                    <td class="fw-bold text-nowrap">@log.FelelosNev</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            @if (osszesOldal > 1)
+            {
+                <div class="card-footer bg-white d-flex justify-content-center py-2">
+                    <nav aria-label="Audit log lapozás">
+                        <ul class="pagination pagination-sm mb-0">
+                            <li class="page-item @(aktualisOldal <= 1 ? "disabled" : "")">
+                                <button type="button" class="page-link" @onclick="() => OldalValtas(aktualisOldal - 1)" disabled="@(aktualisOldal <= 1)">Előző</button>
+                            </li>
+                            @for (int p = OldalAblakKezdet(); p <= OldalAblakVeg(); p++)
+                            {
+                                int oldalSzam = p;
+                                <li class="page-item @(oldalSzam == aktualisOldal ? "active" : "")">
+                                    <button type="button" class="page-link" @onclick="() => OldalValtas(oldalSzam)">@oldalSzam</button>
+                                </li>
+                            }
+                            <li class="page-item @(aktualisOldal >= osszesOldal ? "disabled" : "")">
+                                <button type="button" class="page-link" @onclick="() => OldalValtas(aktualisOldal + 1)" disabled="@(aktualisOldal >= osszesOldal)">Következő</button>
+                            </li>
+                        </ul>
+                    </nav>
+                </div>
+            }
         </div>
     }
 </div>
 
 @code {
     private List<AuditLogDto>? auditLogok;
+    private List<MuveletOsszesitesDto>? muveletOsszesites;
     private string hibaUzenet = "";
+
+    private DateTime? szuroTol;
+    private DateTime? szuroIg;
+    private string szuroMuvelet = "";
+    private string szuroKereses = "";
+    private int aktualisOldal = 1;
+    private int oldalMeret = 25;
+    private int osszesDarab = 0;
+    private int osszesOldal = 1;
 
     protected override async Task OnInitializedAsync()
     {
@@ -70,19 +180,135 @@
             return;
         }
 
-        await AdatokBetoltese();
+        await OsszesitesBetoltese();
+        await AdatokBetoltese(oldalVisszaallitas: true);
     }
 
-    private async Task AdatokBetoltese()
+    private async Task OsszesitesBetoltese()
     {
         try
         {
-            auditLogok = await HttpAccess.GetJsonAsync<List<AuditLogDto>>(Http, Navigation, "api/auditlog");
+            muveletOsszesites = await HttpAccess.GetJsonAsync<List<MuveletOsszesitesDto>>(Http, Navigation, "api/auditlog/muveletek");
         }
         catch (Exception)
         {
-            hibaUzenet = "Nem sikerült betölteni az eseménynlókat a szerverről.";
+            muveletOsszesites = new List<MuveletOsszesitesDto>();
         }
+    }
+
+    private async Task MuveletGyorsSzures(string muvelet)
+    {
+        szuroMuvelet = muvelet;
+        await AdatokBetoltese(oldalVisszaallitas: true);
+    }
+
+    private async Task SzurokTorlese()
+    {
+        szuroTol = null;
+        szuroIg = null;
+        szuroMuvelet = "";
+        szuroKereses = "";
+        await AdatokBetoltese(oldalVisszaallitas: true);
+    }
+
+    private async Task OldalValtas(int ujOldal)
+    {
+        if (ujOldal < 1 || ujOldal > osszesOldal || ujOldal == aktualisOldal)
+        {
+            return;
+        }
+
+        aktualisOldal = ujOldal;
+        await AdatokBetoltese(oldalVisszaallitas: false);
+    }
+
+    private async Task OldalMeretValtas(ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), out int ujMeret) && ujMeret > 0)
+        {
+            oldalMeret = ujMeret;
+            await AdatokBetoltese(oldalVisszaallitas: true);
+        }
+    }
+
+    private int OldalAblakKezdet() => Math.Max(1, aktualisOldal - 2);
+    private int OldalAblakVeg() => Math.Min(osszesOldal, Math.Max(1, aktualisOldal - 2) + 4);
+
+    private async Task AdatokBetoltese(bool oldalVisszaallitas = true)
+    {
+        if (oldalVisszaallitas)
+        {
+            aktualisOldal = 1;
+        }
+
+        hibaUzenet = "";
+        try
+        {
+            var parameterek = new List<string>
+            {
+                $"oldal={aktualisOldal}",
+                $"oldalMeret={oldalMeret}"
+            };
+            if (szuroTol.HasValue)
+            {
+                parameterek.Add($"tol={szuroTol.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}");
+            }
+            if (szuroIg.HasValue)
+            {
+                parameterek.Add($"ig={szuroIg.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}");
+            }
+            if (!string.IsNullOrWhiteSpace(szuroMuvelet))
+            {
+                parameterek.Add($"muvelet={Uri.EscapeDataString(szuroMuvelet)}");
+            }
+            if (!string.IsNullOrWhiteSpace(szuroKereses))
+            {
+                parameterek.Add($"kereses={Uri.EscapeDataString(szuroKereses.Trim())}");
+            }
+
+            string url = $"api/auditlog/lapozott?{string.Join("&", parameterek)}";
+            var valasz = await HttpAccess.GetJsonAsync<AuditLogLapozottValaszDto>(Http, Navigation, url);
+            if (valasz != null)
+            {
+                auditLogok = valasz.Elemek;
+                osszesDarab = valasz.OsszesDarab;
+                aktualisOldal = valasz.Oldal;
+                osszesOldal = valasz.OsszesOldal;
+            }
+            else
+            {
+                auditLogok = new List<AuditLogDto>();
+                osszesDarab = 0;
+                osszesOldal = 1;
+            }
+        }
+        catch (Exception)
+        {
+            hibaUzenet = "Nem sikerült betölteni az eseménynaplókat a szerverről.";
+        }
+    }
+
+    private static string GetMuveletBadgeClass(string muvelet)
+    {
+        if (muvelet.Contains("Késedelmes", StringComparison.OrdinalIgnoreCase) ||
+            muvelet.Contains("No-show", StringComparison.OrdinalIgnoreCase))
+        {
+            return "bg-danger";
+        }
+        if (muvelet.Contains("Hiba", StringComparison.OrdinalIgnoreCase))
+        {
+            return "bg-warning text-dark";
+        }
+        if (muvelet.Contains("Visszavétel", StringComparison.OrdinalIgnoreCase))
+        {
+            return "bg-success";
+        }
+        if (muvelet.Contains("Törlés", StringComparison.OrdinalIgnoreCase) ||
+            muvelet.Contains("Visszavon", StringComparison.OrdinalIgnoreCase))
+        {
+            return "bg-secondary";
+        }
+        return "bg-primary";
     }
 
     public class AuditLogDto
@@ -92,5 +318,20 @@
         public string Muvelet { get; set; } = "";
         public string Reszletek { get; set; } = "";
         public string FelelosNev { get; set; } = "";
+    }
+
+    public class MuveletOsszesitesDto
+    {
+        public string Muvelet { get; set; } = "";
+        public int Darab { get; set; }
+    }
+
+    public class AuditLogLapozottValaszDto
+    {
+        public List<AuditLogDto> Elemek { get; set; } = new();
+        public int OsszesDarab { get; set; }
+        public int Oldal { get; set; }
+        public int OldalMeret { get; set; }
+        public int OsszesOldal { get; set; }
     }
 }
